@@ -1,0 +1,31 @@
+# Run `make setup` once, then `make dev` to start everything.
+PY := backend/.venv/bin/python
+PYTHON ?= python3
+
+.PHONY: setup backend frontend dev test lint build check
+
+setup:            ## install backend + frontend dependencies
+	$(PYTHON) -m venv backend/.venv
+	$(PY) -m pip install -r backend/requirements-dev.txt
+	npm --prefix frontend install
+
+backend:          ## API on http://localhost:8000
+	cd backend && .venv/bin/uvicorn clipit.app:app --reload --port 8000
+
+frontend:         ## website on http://localhost:3000
+	npm --prefix frontend run dev
+
+dev:              ## both at once
+	$(MAKE) -j2 backend frontend
+
+test:             ## backend unit tests
+	cd backend && .venv/bin/pytest -q
+
+lint:
+	cd backend && .venv/bin/ruff check .
+	npm --prefix frontend run lint
+
+build:
+	npm --prefix frontend run build
+
+check: lint test build   ## run before every commit

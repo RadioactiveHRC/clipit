@@ -1,0 +1,15 @@
+# Web server
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+# Computer vision: YOLO person detection + ByteTrack tracking
+ultralytics>=8.3
+supervision>=0.25
+opencv-python-headless>=4.10
+numpy>=1.26
+# Verification: perceptual hashes + Ed25519 signatures
+imagehash>=4.3
+Pillow>=10.4
+cryptography>=43
+# Ships its own ffmpeg binary, so no system install is needed
+imageio-ffmpeg>=0.5

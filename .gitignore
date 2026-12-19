@@ -1,0 +1,33 @@
+# Never commit: uploaded videos, generated clips, manifests, signing keys
+storage/
+*.pem
+*.key
+
+# Secrets
+.env*
+!.env.example
+
+# Model weights (downloaded automatically on first run)
+*.pt
+*.onnx
+*.engine
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / local tools
+.DS_Store
+.claude-flow/
+.claude/
