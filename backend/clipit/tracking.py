@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from .geometry import Box, center, iou, nearest_frame_index
 from .jersey import color_similarity
 from .jersey import torso_histogram as torso_histogram
+from .track_repair import repair_before_fix
 
 
 @dataclass
@@ -353,7 +354,9 @@ def follow(frames: list[SampledFrame], anchors: list[Anchor]) -> list[TrackPoint
     """Where the athlete is in every sampled frame: one TrackPoint per frame, in the same order.
 
     Each anchor is followed forward until the next anchor (the later anchor wins from its time on).
-    The first anchor is also followed backward, to the start of the video.
+    The first anchor is also followed backward, to the start of the video. Every later anchor (a fix)
+    is followed backward too, and repair_before_fix() decides how much of the time just before the
+    fix that repairs, because people usually tap a little after the box went wrong.
     """
     if not frames:
         return []
@@ -372,6 +375,11 @@ def follow(frames: list[SampledFrame], anchors: list[Anchor]) -> list[TrackPoint
         if n == 0:
             _, follower = _start_at(frames[index], starts[index])  # fresh memory for the walk back
             _walk(frames, follower, points, index, -1, -1)
+        else:
+            back: list[TrackPoint | None] = [None] * len(frames)  # who the fix's player was, going back
+            back[index], follower = _start_at(frames[index], starts[index])
+            _walk(frames, follower, back, index, order[n - 1] - 1, -1)  # down to the previous anchor too
+            repair_before_fix(points, back, order[n - 1], index)
     return [point for point in points if point is not None]
 
 

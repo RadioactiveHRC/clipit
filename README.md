@@ -62,6 +62,17 @@ flowchart LR
   longer you're gone, and after 3 seconds it only accepts a near-perfect color match.
 - **Fixing it.** If the box ever jumps to someone else, pause there and tap yourself. That adds an
   "anchor", and Stage B re-runs from it in milliseconds, with no new AI pass.
+- **Late taps still work.** People notice a wrong box a second or two *after* it jumped. So from each fix
+  ClipIt also walks **backward** and compares that answer with the old track (`track_repair.py`):
+  - If the two answers agreed (or at least touched) somewhere before your tap, the old track went
+    wrong after that. ClipIt joins the old track to the new answer where the join is **smoothest**,
+    because a real athlete never teleports, and replaces everything from there to your tap.
+  - If they never even came close, you just tapped a different player, so the past is left alone
+    (only frames where you had been lost get filled in).
+  - It reaches back at most 5 seconds, and only as far as the backward walk keeps seeing you. A join
+    between two different people is marked "found again", so it's never counted as a sprint.
+  - On the test game, a tap 1.6 s late repaired all 16 wrong frames. In 120 simulated crowded games
+    with late taps it fixed 857 frames and made 0 correct frames wrong.
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -129,7 +140,7 @@ make check   # ruff + eslint, pytest, next build
 
 - **Tracking can lose you in crowds.** Two players in the **same jersey** who cross paths look identical
   to a color fingerprint, so the box can jump to your teammate. That's why the fix button exists: one tap
-  and it's right from that moment on.
+  and it's right from that moment on, and back to where the box jumped if that was in the last 5 seconds.
 - A player who leaves the frame is found again only when they come back looking similar (same jersey,
   roughly the same size). Big lighting changes (sun to shade) can delay that.
 - Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.

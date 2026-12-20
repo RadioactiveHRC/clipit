@@ -25,7 +25,8 @@ export function AnchorList({ videoId, anchors, removingT, onJump, onRemove }: An
         Moments you confirmed
       </h2>
       <p className="text-sm text-slate-600">
-        ClipIt follows you forward from each of these until the next one. More fixes mean a more reliable track.
+        ClipIt follows you forward from each of these until the next one. A fix also repairs up to 5 seconds
+        before it, if the box had jumped to someone else there. More fixes mean a more reliable track.
       </p>
       <ul className="mt-3 flex flex-col divide-y divide-slate-100">
         {rows.map(({ anchor, isPick }) => (
