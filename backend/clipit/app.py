@@ -1,11 +1,22 @@
 """The FastAPI app: every HTTP endpoint the frontend talks to starts here."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, videos
+from . import config, jobs, track_api, videos
 
-app = FastAPI(title="ClipIt Verified API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    # Shutting down (or reloading after a code change): stop background jobs so we can quit now.
+    # Their records then say "Interrupted, please start again".
+    jobs.stop_all()
+
+
+app = FastAPI(title="ClipIt Verified API", lifespan=lifespan)
 
 # The frontend runs on a different port, so the browser needs permission to call us.
 # People type both "localhost" and "127.0.0.1", so allow the 127.0.0.1 spelling too.
@@ -26,3 +37,6 @@ def health() -> dict:
 
 # Milestone 2: upload a video, see a frame with people boxed, pick your player (+ GET /api/config).
 app.include_router(videos.router)
+
+# Milestone 3: follow the picked player through the whole game (+ fix the track, debug video).
+app.include_router(track_api.router)

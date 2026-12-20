@@ -1,0 +1,403 @@
+"""Milestone 3, stage B: follow ONE player through the whole game, using detections saved earlier.
+
+This file is pure logic: no files, no video, no YOLO. It gets a list of sampled frames (who was
+where, with which tracker id and jersey colors) plus the moments the athlete confirmed "that's me"
+(anchors), and decides where the athlete is in every frame. Because it never touches the video, it
+re-runs in well under a second whenever the athlete fixes the track.
+
+How following works, in plain words:
+1. Start at an anchor and remember the athlete's tracker id, jersey colors and usual size.
+2. Each next frame, stay with the same tracker id while it exists, is close by and still looks like
+   them. If YOLO misses them for a moment but the id comes back, that was just a blink.
+3. If the id disappears (hidden behind someone, out of the picture, a camera cut), the athlete is
+   LOST. Every frame we look around where we last saw them for someone with the same jersey colors,
+   in a circle that grows the longer they are gone. Finding them is a "re-acquisition".
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+# Box helpers and jersey colors live in their own small files. torso_histogram isn't used here, but
+# importing it lets everything about tracking one player be found in this one module.
+from .geometry import Box, center, iou, nearest_frame_index
+from .jersey import color_similarity
+from .jersey import torso_histogram as torso_histogram
+
+
+@dataclass
+class Person:
+    box: Box
+    conf: float
+    track_id: int | None  # the tracker's id for this person (None if the tracker gave none)
+    hist: list[float] | None  # jersey colors, see jersey.torso_histogram()
+
+
+@dataclass
+class SampledFrame:
+    t: float
+    people: list[Person]
+    balls: list[Person]  # balls use track_id=None, hist=None
+
+
+@dataclass
+class Anchor:
+    t: float
+    box: Box
+
+
+@dataclass
+class TrackPoint:
+    t: float
+    box: Box | None  # None when the athlete is lost in this frame
+    conf: float
+    track_id: int | None
+    source: str  # "anchor" | "tracker" | "reacquired" | "lost"
+
+
+# --- Following and re-acquisition (all distances are measured in box widths) ---
+
+ANCHOR_MIN_IOU = 0.3  # an anchor must overlap a detection this much to "snap" to it
+SEARCH_RADIUS_BOX_WIDTHS = 1.5  # right after losing the athlete, look this far from where they were
+RADIUS_GROWTH_PER_SECOND = 1.0  # ...and widen the circle by this much for every second they stay lost
+MAX_SEARCH_RADIUS_BOX_WIDTHS = 15.0  # the circle stops growing here
+MIN_COLOR_SIMILARITY = 0.6  # a candidate's jersey must match at least this well (1.0 = identical)
+MAX_LOST_SECONDS = 3.0  # after this long, demand a much closer jersey match (STRICT_...)
+STRICT_COLOR_SIMILARITY = 0.8  # far away and long gone: only a near-identical jersey will do
+MIN_SIZE_RATIO, MAX_SIZE_RATIO = 0.5, 2.0  # a candidate's height vs the athlete's usual height...
+SIZE_SLACK_PER_SECOND = 0.25  # ...and those limits loosen 25% per second lost (they may run toward us)
+MAX_SIZE_SLACK = 1.5  # ...up to 1.5x looser (0.33x to 3x)
+MIN_WIDTH_TO_HEIGHT = 0.4  # a whole person is about this wide for their height; thinner = cut off
+COLOR_WEIGHT = 0.7  # the best candidate is 70% "same colors" + 30% "close to where they were"
+SAME_TRACK_MIN_SIMILARITY = 0.4  # trackers sometimes swap ids; a wildly different jersey means a swap
+SWAP_MARGIN = 0.2  # ...so does a so-so jersey when someone nearby matches this much better
+CONFIDENT_CONF = 0.5  # only learn from frames where YOLO is at least this sure...
+CONFIDENT_SIMILARITY = 0.7  # ...the jersey clearly matches...
+CONFIDENT_MAX_OVERLAP = 0.1  # ...and nobody else's box overlaps (their colors would mix in)
+HIST_LEARNING_RATE = 0.1  # how fast the remembered jersey colors adapt (slow on purpose)
+SIZE_LEARNING_RATE = 0.3  # how fast the remembered size adapts (a bit faster: people run at the camera)
+NEIGHBOUR_BOX_WIDTHS = 3.0  # people this close in a confident frame are definitely someone else...
+NEIGHBOUR_MEMORY_SECONDS = 1.0  # ...for about a second (after that they may have swapped places)
+MAX_PROJECT_SECONDS = 1.0  # when lost, guess they kept running for at most this long
+BLINK_SECONDS = 0.4  # the same tracker id back within this time: YOLO blinked, the athlete wasn't lost
+
+
+def search_radius(box_width: float, seconds_lost: float) -> float:
+    """How far (in pixels) to look for a lost athlete: a circle that grows the longer they are gone."""
+    widths = SEARCH_RADIUS_BOX_WIDTHS + RADIUS_GROWTH_PER_SECOND * max(0.0, seconds_lost)
+    return min(widths, MAX_SEARCH_RADIUS_BOX_WIDTHS) * box_width
+
+
+def reacquire(
+    last_box: Box,
+    last_hist: list[float] | None,
+    candidates: list[Person],
+    seconds_lost: float,
+    exclude_track_ids: set[int] | None = None,
+) -> Person | None:
+    """Pick the person most likely to be the lost athlete, or None if nobody fits.
+
+    A candidate must be inside the search circle around last_box's center, about the same height
+    (0.5x to 2x, a bit looser the longer they are gone), and wear a similar jersey. Among those we
+    pick the best mix of "same colors" and "close by". After MAX_LOST_SECONDS the jersey must match
+    much more closely, because the circle is big by then and a wrong person is more likely inside it.
+
+    Without remembered colors (last_hist is None, e.g. a hand-drawn anchor) we can only go by
+    position, so the closest person inside the circle wins.
+    """
+    height = max(last_box[3] - last_box[1], 1.0)
+    # A box much thinner than a person was cut off (by the edge of the picture, or someone in
+    # front). Size the circle for a whole person, or it would be tiny and miss them coming back.
+    width = max(last_box[2] - last_box[0], MIN_WIDTH_TO_HEIGHT * height, 1.0)
+    radius = search_radius(width, seconds_lost)
+    min_similarity = MIN_COLOR_SIMILARITY if seconds_lost <= MAX_LOST_SECONDS else STRICT_COLOR_SIMILARITY
+    slack = min(1.0 + SIZE_SLACK_PER_SECOND * max(0.0, seconds_lost), MAX_SIZE_SLACK)
+    cx, cy = center(last_box)
+    best, best_score = None, -1.0
+    for person in candidates:
+        if exclude_track_ids and person.track_id in exclude_track_ids:
+            continue
+        px, py = center(person.box)
+        distance = math.hypot(px - cx, py - cy)
+        if distance > radius:
+            continue
+        size_ratio = (person.box[3] - person.box[1]) / height
+        if not MIN_SIZE_RATIO / slack <= size_ratio <= MAX_SIZE_RATIO * slack:
+            continue
+        closeness = 1.0 - distance / radius
+        if last_hist is None:
+            score = closeness
+        else:
+            similarity = color_similarity(last_hist, person.hist)
+            if similarity < min_similarity:
+                continue
+            score = COLOR_WEIGHT * similarity + (1 - COLOR_WEIGHT) * closeness
+        if score > best_score:
+            best, best_score = person, score
+    return best
+
+
+# --- Following ---
+
+
+@dataclass
+class _Follower:
+    """What we remember about the athlete while walking through the frames."""
+
+    box: Box  # where we last saw them
+    hist: list[float] | None  # their jersey colors (slowly updated)
+    track_id: int | None
+    last_seen_t: float
+    size: tuple[float, float]  # their usual width and height, learned only from clear views
+    lost: bool = False
+    whole_view: bool = True  # was the last box a whole person (not cut off or half hidden)?
+    velocity: tuple[float, float] = (0.0, 0.0)  # pixels per second, in the direction we walk
+    neighbours: frozenset[int] = frozenset()  # tracker ids of people seen right next to them...
+    neighbours_t: float = 0.0  # ...at this moment
+
+
+def _size(box: Box) -> tuple[float, float]:
+    return box[2] - box[0], box[3] - box[1]
+
+
+def _usual_width(follower: _Follower) -> float:
+    width, height = follower.size
+    return max(width, MIN_WIDTH_TO_HEIGHT * height, 1.0)
+
+
+def _lost_point(frame: SampledFrame) -> TrackPoint:
+    return TrackPoint(frame.t, None, 0.0, None, "lost")
+
+
+def _start_at(frame: SampledFrame, anchor: Anchor) -> tuple[TrackPoint, _Follower]:
+    """Snap an anchor to the detection it overlaps most; if none overlaps enough, trust the box."""
+    best = max(frame.people, key=lambda p: iou(p.box, anchor.box), default=None)
+    if best is not None and iou(best.box, anchor.box) >= ANCHOR_MIN_IOU:
+        follower = _Follower(best.box, best.hist, best.track_id, frame.t, _size(best.box))
+        follower.neighbours, follower.neighbours_t = _neighbour_ids(frame, best), frame.t
+        return TrackPoint(frame.t, best.box, best.conf, best.track_id, "anchor"), follower
+    # A "manual point": nobody was detected there, so we start from the athlete's own box.
+    follower = _Follower(anchor.box, None, None, frame.t, _size(anchor.box))
+    return TrackPoint(frame.t, anchor.box, 1.0, None, "anchor"), follower
+
+
+def _neighbour_ids(frame: SampledFrame, athlete: Person) -> frozenset[int]:
+    """Tracker ids of people standing near the athlete. They are someone else, at least right now."""
+    reach = NEIGHBOUR_BOX_WIDTHS * max(athlete.box[2] - athlete.box[0], 1.0)
+    ax, ay = center(athlete.box)
+    return frozenset(
+        p.track_id
+        for p in frame.people
+        if p is not athlete and p.track_id is not None and math.dist(center(p.box), (ax, ay)) <= reach
+    )
+
+
+def _search_box(follower: _Follower, seconds_lost: float) -> Box:
+    """Where to look for the athlete: a box of their usual size, where they were probably heading."""
+    cx, cy = center(follower.box)
+    if follower.whole_view:
+        # Only a whole person moves the way the athlete runs. A box cut off by the edge of the
+        # picture shrinks as they leave, so its "speed" would send the guess off screen.
+        ahead = min(seconds_lost, MAX_PROJECT_SECONDS)
+        cx, cy = cx + follower.velocity[0] * ahead, cy + follower.velocity[1] * ahead
+    width, height = _usual_width(follower), follower.size[1]
+    return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+
+
+def _same_track(follower: _Follower, frame: SampledFrame, seconds: float) -> Person | None:
+    """The detection with the athlete's tracker id, unless the tracker gave that id to someone else."""
+    if follower.track_id is None:
+        return None
+    person = next((p for p in frame.people if p.track_id == follower.track_id), None)
+    if person is None:
+        return None
+    reach = search_radius(_usual_width(follower), seconds)
+    jumped = math.dist(center(person.box), center(follower.box)) > reach
+    different = bool(follower.hist and person.hist) and (
+        color_similarity(follower.hist, person.hist) < SAME_TRACK_MIN_SIMILARITY
+    )
+    if jumped or different:
+        follower.track_id = None  # that id belongs to someone else now: stop trusting it
+        return None
+    return person
+
+
+def _better_jersey_nearby(
+    follower: _Follower, frame: SampledFrame, person: Person, seconds: float
+) -> Person | None:
+    """Someone close by whose jersey matches MUCH better than the person carrying the athlete's id.
+
+    When two players cross, the tracker can swap their ids. If the id now sits on a so-so match
+    while a clearly better match stands right there, we follow the jersey instead of the id.
+    """
+    if follower.hist is None:
+        return None
+    similarity = color_similarity(follower.hist, person.hist)
+    if similarity >= MIN_COLOR_SIMILARITY:
+        return None  # a good match: trust the tracker
+    others = [p for p in frame.people if p is not person]
+    better = reacquire(_search_box(follower, seconds), follower.hist, others, seconds)
+    if better is not None and color_similarity(follower.hist, better.hist) >= similarity + SWAP_MARGIN:
+        return better
+    return None
+
+
+def _search(follower: _Follower, frame: SampledFrame, seconds_lost: float) -> Person | None:
+    """Look for the lost athlete by jersey colors around where they were probably heading."""
+    box = _search_box(follower, seconds_lost)
+    recent = abs(frame.t - follower.neighbours_t) <= NEIGHBOUR_MEMORY_SECONDS
+    if not (recent and follower.neighbours):
+        return reacquire(box, follower.hist, frame.people, seconds_lost)
+    # Prefer people who were NOT just standing next to the athlete: when the athlete disappears
+    # behind a teammate, that teammate is right where we look. For about a second, someone who
+    # stood next to them only wins with a near-identical jersey.
+    found = reacquire(box, follower.hist, frame.people, seconds_lost, set(follower.neighbours))
+    if found is None:
+        found = reacquire(box, follower.hist, frame.people, seconds_lost)
+        if found is not None and follower.hist is not None:
+            if color_similarity(follower.hist, found.hist) < STRICT_COLOR_SIMILARITY:
+                found = None
+    return found
+
+
+def _is_confident(follower: _Follower, frame: SampledFrame, person: Person) -> bool:
+    """A clear, unblocked view of the athlete: safe to learn their colors and size from."""
+    if person.conf < CONFIDENT_CONF or person.hist is None:
+        return False
+    if follower.hist is not None and color_similarity(follower.hist, person.hist) < CONFIDENT_SIMILARITY:
+        return False
+    return all(iou(person.box, p.box) < CONFIDENT_MAX_OVERLAP for p in frame.people if p is not person)
+
+
+def _blend(old: list[float], new: list[float], rate: float) -> list[float]:
+    """Move `old` a little toward `new` (rate 0.1 = 10% of the way)."""
+    return [(1 - rate) * a + rate * b for a, b in zip(old, new, strict=True)]
+
+
+def _remember(follower: _Follower, frame: SampledFrame, person: Person) -> None:
+    """Update what we know after finding the athlete in this frame."""
+    seconds = abs(frame.t - follower.last_seen_t)
+    if follower.lost or seconds <= 0:
+        follower.velocity = (0.0, 0.0)  # after a gap (or a camera cut) the old speed means nothing
+    else:
+        (old_x, old_y), (new_x, new_y) = center(follower.box), center(person.box)
+        vx, vy = (new_x - old_x) / seconds, (new_y - old_y) / seconds
+        follower.velocity = (0.5 * follower.velocity[0] + 0.5 * vx, 0.5 * follower.velocity[1] + 0.5 * vy)
+    width, height = _size(person.box)
+    # Much thinner or shorter than usual: cut off by the edge of the picture, or half hidden.
+    follower.whole_view = width >= 0.6 * _usual_width(follower) and height >= 0.75 * follower.size[1]
+    confident = _is_confident(follower, frame, person)
+    if follower.hist is None:
+        follower.hist = person.hist  # e.g. after a hand-drawn anchor: now we know their colors
+    elif confident:
+        # Blend in 10% of today's colors, so slow lighting changes are fine but a wrong person
+        # can't take over the remembered jersey in a single frame.
+        blended = _blend(follower.hist, person.hist, HIST_LEARNING_RATE)
+        total = sum(blended)
+        follower.hist = [x / total for x in blended] if total > 0 else follower.hist
+    if confident:
+        # The size is learned slowly too, so a few half-hidden frames can't shrink it.
+        follower.size = tuple(_blend(list(follower.size), [width, height], SIZE_LEARNING_RATE))
+        follower.neighbours, follower.neighbours_t = _neighbour_ids(frame, person), frame.t
+    follower.box, follower.track_id = person.box, person.track_id
+    follower.last_seen_t, follower.lost = frame.t, False
+
+
+def _step(follower: _Follower, frame: SampledFrame) -> TrackPoint:
+    """Find the athlete in the next frame (forward or backward in time)."""
+    seconds = abs(frame.t - follower.last_seen_t)
+    person = _same_track(follower, frame, seconds)
+    source = "reacquired" if follower.lost else "tracker"
+    if person is not None:
+        swapped = _better_jersey_nearby(follower, frame, person, seconds)
+        if swapped is not None:
+            person, source = swapped, "reacquired"
+    else:
+        person, source = _search(follower, frame, seconds), "reacquired"
+    if person is None:
+        follower.lost = True
+        return _lost_point(frame)
+    _remember(follower, frame, person)
+    return TrackPoint(frame.t, person.box, person.conf, person.track_id, source)
+
+
+def _is_blink(before: TrackPoint, after: TrackPoint) -> bool:
+    """Seen, missed for a moment, then seen again with the SAME tracker id: YOLO just blinked."""
+    same_id = before.track_id is not None and before.track_id == after.track_id
+    return same_id and abs(after.t - before.t) <= BLINK_SECONDS + 1e-6
+
+
+def _between(before: TrackPoint, after: TrackPoint, t: float) -> TrackPoint:
+    """A box part-way between two sightings, for a frame where YOLO missed the athlete."""
+    share = (t - before.t) / (after.t - before.t)
+    box = tuple(a + share * (b - a) for a, b in zip(before.box, after.box, strict=True))
+    return TrackPoint(t, box, min(before.conf, after.conf), after.track_id, "tracker")
+
+
+def _walk(frames: list[SampledFrame], follower: _Follower, points: list, start: int, stop: int, step: int):
+    """Follow the athlete from the anchor at frame `start` toward `stop`, one frame at a time."""
+    seen = start  # the last frame where we had the athlete
+    for i in range(start + step, stop, step):
+        point = _step(follower, frames[i])
+        if point.box is not None:
+            if i != seen + step and _is_blink(points[seen], point):
+                for j in range(seen + step, i, step):
+                    points[j] = _between(points[seen], point, frames[j].t)
+                point = replace(point, source="tracker")  # not "found again": never really lost
+            seen = i
+        points[i] = point
+
+
+def follow(frames: list[SampledFrame], anchors: list[Anchor]) -> list[TrackPoint]:
+    """Where the athlete is in every sampled frame: one TrackPoint per frame, in the same order.
+
+    Each anchor is followed forward until the next anchor (the later anchor wins from its time on).
+    The first anchor is also followed backward, to the start of the video.
+    """
+    if not frames:
+        return []
+    if not anchors:
+        return [_lost_point(frame) for frame in frames]
+    times = [frame.t for frame in frames]
+    starts: dict[int, Anchor] = {}
+    for anchor in sorted(anchors, key=lambda a: a.t):
+        starts[nearest_frame_index(times, anchor.t)] = anchor  # same frame twice: the later one wins
+    order = sorted(starts)
+    points: list[TrackPoint | None] = [None] * len(frames)
+    for n, index in enumerate(order):
+        end = order[n + 1] if n + 1 < len(order) else len(frames)
+        points[index], follower = _start_at(frames[index], starts[index])
+        _walk(frames, follower, points, index, end, 1)
+        if n == 0:
+            _, follower = _start_at(frames[index], starts[index])  # fresh memory for the walk back
+            _walk(frames, follower, points, index, -1, -1)
+    return [point for point in points if point is not None]
+
+
+def summarize(points: list[TrackPoint]) -> dict:
+    """{coverage, reacquisitions, lost_segments} for a followed track.
+
+    coverage: the fraction of frames where we know where the athlete is (0 to 1).
+    reacquisitions: how many TIMES we found the athlete again (a run of back-to-back "reacquired"
+        frames counts once: that's one search that kept finding them by jersey color).
+    lost_segments: [first lost t, last lost t] for each stretch of frames where they were lost.
+    """
+    segments: list[list[float]] = []
+    reacquisitions = 0
+    previous = None
+    for point in points:
+        if point.source == "reacquired" and (previous is None or previous.source != "reacquired"):
+            reacquisitions += 1
+        if point.box is None:
+            if previous is not None and previous.box is None:
+                segments[-1][1] = point.t  # the stretch goes on: move its end
+            else:
+                segments.append([point.t, point.t])  # a new stretch starts (and so far ends) here
+        previous = point
+    found = sum(1 for point in points if point.box is not None)
+    return {
+        "coverage": found / len(points) if points else 0.0,
+        "reacquisitions": reacquisitions,
+        "lost_segments": segments,
+    }

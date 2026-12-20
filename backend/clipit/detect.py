@@ -21,7 +21,10 @@ WEIGHTS_PATH = Path(config.STORAGE_DIR) / "models" / "yolo11n.pt"
 ULTRALYTICS_CONFIG_DIR = Path(config.STORAGE_DIR) / "ultralytics"
 
 PERSON_CLASS = 0  # in the COCO dataset YOLO was trained on, class 0 means "person"
+BALL_CLASS = 32  # ...and class 32 means "sports ball"
 MIN_CONFIDENCE = 0.25  # ignore guesses YOLO is less than 25% sure about
+# A ball is tiny and blurry, so YOLO is rarely sure about it. Keep weaker guesses for balls.
+BALL_MIN_CONFIDENCE = 0.15
 INFERENCE_WIDTH = 640  # YOLO looks at a 640 px wide copy: much faster, and still plenty of detail
 
 _model = None
@@ -73,7 +76,9 @@ def shrink_for_inference(frame: np.ndarray, width: int = INFERENCE_WIDTH) -> tup
     return small, scale
 
 
-def to_boxes(raw: np.ndarray, scale: float, width: int, height: int) -> list[dict]:
+def to_boxes(
+    raw: np.ndarray, scale: float, width: int, height: int, min_conf: float = MIN_CONFIDENCE
+) -> list[dict]:
     """Turn YOLO's rows of [x1, y1, x2, y2, conf] (small-image pixels) into Box dicts.
 
     Boxes are scaled back to ORIGINAL video pixels, kept inside the frame, sorted left to right
@@ -82,7 +87,7 @@ def to_boxes(raw: np.ndarray, scale: float, width: int, height: int) -> list[dic
     boxes = []
     # .tolist() turns NumPy numbers into plain Python floats, which JSON understands.
     for x1, y1, x2, y2, conf in np.asarray(raw, dtype=float).reshape(-1, 5).tolist():
-        if conf < MIN_CONFIDENCE:
+        if conf < min_conf:
             continue
         left, right = sorted((min(max(x1 * scale, 0.0), width), min(max(x2 * scale, 0.0), width)))
         top, bottom = sorted((min(max(y1 * scale, 0.0), height), min(max(y2 * scale, 0.0), height)))
@@ -117,3 +122,28 @@ def detect_people(frame_bgr: np.ndarray) -> list[dict]:
     height, width = frame_bgr.shape[:2]
     small, scale = shrink_for_inference(frame_bgr)
     return to_boxes(_predict(small), scale, width, height)
+
+
+def _predict_people_and_balls(image: np.ndarray) -> np.ndarray:
+    """Run YOLO once for people AND balls. Returns an (n, 6) array of [x1, y1, x2, y2, conf, class]."""
+    model = load_model()
+    result = model.predict(
+        image, device="cpu", classes=[PERSON_CLASS, BALL_CLASS], conf=BALL_MIN_CONFIDENCE, verbose=False
+    )[0]
+    if len(result.boxes) == 0:
+        return np.zeros((0, 6))
+    boxes = result.boxes
+    return np.column_stack([boxes.xyxy.cpu().numpy(), boxes.conf.cpu().numpy(), boxes.cls.cpu().numpy()])
+
+
+def detect_people_and_balls(frame_bgr: np.ndarray) -> tuple[list[dict], list[dict]]:
+    """(people, balls) in one YOLO run, as Box dicts in the frame's original pixel coordinates.
+
+    Used by the tracking pass, which looks at thousands of frames: one run for both is half the work.
+    """
+    height, width = frame_bgr.shape[:2]
+    small, scale = shrink_for_inference(frame_bgr)
+    raw = np.asarray(_predict_people_and_balls(small), dtype=float).reshape(-1, 6)
+    people = to_boxes(raw[raw[:, 5] == PERSON_CLASS, :5], scale, width, height, MIN_CONFIDENCE)
+    balls = to_boxes(raw[raw[:, 5] == BALL_CLASS, :5], scale, width, height, BALL_MIN_CONFIDENCE)
+    return people, balls

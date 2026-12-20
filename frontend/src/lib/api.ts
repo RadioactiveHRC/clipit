@@ -51,6 +51,75 @@ export type UploadConfig = {
 // Used when the backend is not running, so the upload page can still explain the rules.
 export const DEFAULT_CONFIG: UploadConfig = { max_upload_mb: 2048, accepted: [".mp4", ".mov"] };
 
+// ---- Milestone 3: tracking ----
+
+/** A box as a list of corners: [x1, y1, x2, y2] in original video pixels. */
+export type BoxCorners = [number, number, number, number];
+
+/**
+ * Where a track point came from:
+ * anchor = a moment you confirmed yourself, tracker = the tracker kept the same id,
+ * reacquired = we lost you and found you again by jersey color, lost = we don't know where you are.
+ */
+export type TrackSource = "anchor" | "tracker" | "reacquired" | "lost";
+
+/** Where the followed player is at one sampled moment (about 10 per second). */
+export type TrackPoint = {
+  t: number;
+  box: BoxCorners | null; // null when source is "lost"
+  conf: number;
+  track_id: number | null;
+  source: TrackSource;
+};
+
+export type TrackSummary = {
+  coverage: number; // 0..1, the share of sampled moments where we know where you are
+  reacquisitions: number; // how many times we lost you and found you again
+  lost_segments: [number, number][]; // [first lost t, last lost t] for each gap
+};
+
+/** A moment you confirmed ("that's me here"). The first one is your pick from the select page. */
+export type Anchor = {
+  t: number;
+  box: BoxCorners;
+};
+
+export type Track = {
+  sample_fps: number;
+  width: number;
+  height: number;
+  anchors: Anchor[];
+  points: TrackPoint[]; // sorted by t
+  summary: TrackSummary;
+};
+
+export type JobStatus = "queued" | "running" | "done" | "error";
+
+/** A slow task the server runs in the background (the tracking pass, the debug video). */
+export type Job = {
+  name: string;
+  status: JobStatus;
+  progress: number; // 0..1
+  message: string;
+  eta_seconds: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+};
+
+/** Everyone the tracking pass saw at one sampled moment. Used by "Fix the track here". */
+export type FrameTracks = {
+  t: number; // the sampled moment closest to the time we asked for
+  width: number;
+  height: number;
+  people: { id: number; box: BoxCorners; conf: number; track_id: number | null }[];
+};
+
+/** Jobs that are still going, so the page should keep asking how they're doing. */
+export function isJobActive(job: Job): boolean {
+  return job.status === "queued" || job.status === "running";
+}
+
 // ---- Errors ----
 
 /** status 0 means we never reached the server (it is off, or the network is down). */
@@ -173,4 +242,66 @@ export function uploadVideo(
 /** True when the error came from the user pressing Cancel. */
 export function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
+}
+
+/** True when the server answered "404 not found" (for example: no track yet). */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
+// ---- Milestone 3 helpers ----
+
+/** The original upload, for the <video> player. The server supports seeking (Range requests). */
+export function sourceUrl(id: string): string {
+  return `${API_URL}${videoPath(id)}/source`;
+}
+
+/**
+ * Start following the picked player. If the slow detection pass already ran, the
+ * server re-follows instantly and the job comes back already "done".
+ */
+export function startTracking(id: string): Promise<Job> {
+  return request<Job>(`${videoPath(id)}/track`, { method: "POST" });
+}
+
+/** How a background job ("track" or "debug") is going. 404 means it was never started. */
+export function getJob(id: string, name: string): Promise<Job> {
+  return request<Job>(`${videoPath(id)}/jobs/${encodeURIComponent(name)}`);
+}
+
+export function getTrack(id: string): Promise<Track> {
+  return request<Track>(`${videoPath(id)}/track`);
+}
+
+/** Who the tracking pass saw near time t. No new AI work, so it's fast. */
+export function getTracksAt(id: string, t: number): Promise<FrameTracks> {
+  return request<FrameTracks>(`${videoPath(id)}/tracks-at?t=${encodeURIComponent(String(t))}`);
+}
+
+/** "That's me" at time t: person_id is FrameTracks.people[].id. Returns the re-followed track. */
+export function addAnchor(id: string, t: number, personId: number): Promise<Track> {
+  return request<Track>(`${videoPath(id)}/anchors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ t, person_id: personId }),
+  });
+}
+
+/** Undo a fix. The first anchor (your original pick) can't be removed here. */
+export function removeAnchor(id: string, t: number): Promise<Track> {
+  return request<Track>(`${videoPath(id)}/anchors?t=${encodeURIComponent(String(t))}`, { method: "DELETE" });
+}
+
+/** Render a video with the tracking drawn on it, so you can check it frame by frame. */
+export function startDebugVideo(id: string): Promise<Job> {
+  return request<Job>(`${videoPath(id)}/debug-video`, { method: "POST" });
+}
+
+/**
+ * Link to the rendered debug video. Pass the job's finished_at as `version` so the
+ * browser fetches the new file after a re-render instead of showing its cached copy.
+ */
+export function debugVideoUrl(id: string, version?: string | null): string {
+  const url = `${API_URL}${videoPath(id)}/debug.mp4`;
+  return version ? `${url}?v=${encodeURIComponent(version)}` : url;
 }

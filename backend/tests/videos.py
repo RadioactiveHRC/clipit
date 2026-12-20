@@ -116,3 +116,71 @@ def _write_with_ffmpeg(path: Path, render, frame_count: int, fps: float, size: t
     process.stdin.close()
     if process.wait() != 0:
         raise RuntimeError(f"ffmpeg could not write {path}")
+
+
+# --- A fake game for the tracking tests (Milestone 3) ---
+#
+# Four "players" (rectangles with a head, a jersey and dark legs) on the lopsided background:
+#   you       red jersey: the athlete we follow
+#   rival     blue jersey: runs straight through "you" at about t = 4.2 s (they cross paths)
+#   ref       yellow jersey: wanders around the top of the picture
+#   teammate  red jersey, like "you": stands far away in the bottom right (same colors, wrong person!)
+# From 6.0 to 7.0 s "you" is hidden (as if behind a referee), and at 9.0 s the camera jumps
+# (everyone moves 90 px right and 20 px up at once, like a camera cut).
+
+PLAYER_W, PLAYER_H = 40, 100
+JERSEYS = {"you": (40, 40, 220), "rival": (220, 90, 30), "ref": (40, 220, 230), "teammate": (40, 40, 220)}
+SKIN, LEGS = (120, 160, 210), (45, 40, 40)
+HIDDEN = (6.0, 7.0)  # "you" is out of sight for this second
+CUT_AT, CUT_SHIFT = 9.0, (90, -20)
+GAME_SECONDS, GAME_FPS = 12, 20
+
+
+def game_boxes(t: float) -> dict[str, tuple[float, float, float, float]]:
+    """Where every VISIBLE player is at t seconds, as (x1, y1, x2, y2) boxes."""
+    corners = {
+        "you": (60 + 50 * t if t < 5 else 310 + 10 * (t - 5), 150),
+        "rival": (480 - 50 * t if t < 5 else 230 - 20 * (t - 5), 140),
+        "ref": (150 + 30 * np.sin(t), 30),
+        "teammate": (470 + 10 * np.sin(2 * t), 245),
+    }
+    if HIDDEN[0] <= t < HIDDEN[1]:
+        del corners["you"]
+    dx, dy = CUT_SHIFT if t >= CUT_AT else (0, 0)
+    return {
+        name: (float(int(x + dx)), float(y + dy), float(int(x + dx) + PLAYER_W), float(y + dy + PLAYER_H))
+        for name, (x, y) in corners.items()
+    }
+
+
+def ball_box(t: float) -> tuple[float, float, float, float] | None:
+    """A ball at the feet of "you" for the first 5 seconds."""
+    you = game_boxes(t).get("you")
+    if you is None or t >= 5:
+        return None
+    return (you[2] + 4, you[3] - 12, you[2] + 16, you[3])
+
+
+def draw_player(frame: np.ndarray, box, jersey: tuple[int, int, int]) -> None:
+    x1, y1, x2, y2 = (int(v) for v in box)
+    height = y2 - y1
+    cv2.rectangle(frame, (x1 + 12, y1), (x2 - 12, y1 + int(0.15 * height)), SKIN, -1)  # head
+    cv2.rectangle(frame, (x1, y1 + int(0.15 * height)), (x2, y1 + int(0.60 * height)), jersey, -1)  # jersey
+    cv2.rectangle(frame, (x1 + 4, y1 + int(0.60 * height)), (x2 - 4, y2), LEGS, -1)  # legs
+
+
+def draw_game(frame: np.ndarray, index: int, t: float) -> None:
+    """DrawFn for make_test_video. The rival is drawn last, so they pass IN FRONT of "you"."""
+    boxes = game_boxes(t)
+    for name in ("teammate", "ref", "you", "rival"):
+        if name in boxes:
+            draw_player(frame, boxes[name], JERSEYS[name])
+    ball = ball_box(t)
+    if ball is not None:
+        center = (int((ball[0] + ball[2]) / 2), int((ball[1] + ball[3]) / 2))
+        cv2.circle(frame, center, 6, (0, 120, 255), -1)
+
+
+def make_game_video(path: Path | str) -> Path:
+    """12 s at 20 fps, 640x360: the detection pass looks at every 2nd frame (10 fps)."""
+    return make_test_video(path, seconds=GAME_SECONDS, fps=GAME_FPS, size=(640, 360), draw=draw_game)

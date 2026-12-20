@@ -2,9 +2,9 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
-# Computer vision: YOLO person detection + ByteTrack tracking
+# Computer vision: YOLO finds people and balls. Tracking (who is who, frame to frame) is our own
+# small ByteTrack-style tracker in clipit/bytetrack.py, so no tracking package is needed.
 ultralytics>=8.3
-supervision>=0.25
 opencv-python-headless>=4.10
 numpy>=1.26
 # Verification: perceptual hashes + Ed25519 signatures

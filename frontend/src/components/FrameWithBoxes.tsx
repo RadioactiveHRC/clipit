@@ -24,6 +24,62 @@ function boxStyle(box: Box, width: number, height: number): CSSProperties {
   };
 }
 
+type PeopleButtonsProps = {
+  boxes: Box[];
+  width: number; // the frame's size in video pixels, so boxes can be turned into percentages
+  height: number;
+  selectedId: number | null;
+  onSelect: (boxId: number) => void;
+  disabled?: boolean;
+};
+
+/**
+ * One clickable button over each person. Put it inside any element that has the frame's
+ * exact shape (an image, or the picture area of a paused video) and the boxes line up.
+ */
+export function PeopleButtons({ boxes, width, height, selectedId, onSelect, disabled = false }: PeopleButtonsProps) {
+  // Draw big boxes first, so small boxes end up on top and can still be clicked
+  // when a far-away player stands "inside" a closer player's box.
+  const people = [...boxes].sort((a, b) => area(b) - area(a));
+
+  return people.map((box) => {
+    const isSelected = box.id === selectedId;
+    const dimmed = selectedId !== null && !isSelected;
+    return (
+      <button
+        key={box.id}
+        type="button"
+        disabled={disabled}
+        aria-pressed={isSelected}
+        aria-label={`Person ${box.id + 1} (${Math.round(box.conf * 100)}% sure)`}
+        title={`Person ${box.id + 1}`}
+        onClick={() => onSelect(box.id)}
+        style={boxStyle(box, width, height)}
+        className={[
+          // pointer-events-auto: still clickable when the layer around it lets clicks pass through.
+          "pointer-events-auto absolute rounded-sm border-2 transition disabled:cursor-wait",
+          // An invisible margin around each box makes tiny far-away players easier to tap on a phone.
+          "before:absolute before:-inset-2",
+          "focus-visible:ring-4 focus-visible:ring-amber-300 focus-visible:outline-none",
+          isSelected
+            ? "z-10 border-emerald-400 bg-emerald-400/25 shadow-[0_0_0_2px_rgba(6,78,59,0.8)]"
+            : "border-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] hover:bg-white/20",
+          dimmed ? "opacity-50" : "",
+        ].join(" ")}
+      >
+        <span
+          aria-hidden="true"
+          className={`absolute top-0 left-0 rounded-br px-1 text-[10px] leading-4 font-bold ${
+            isSelected ? "bg-emerald-400 text-emerald-950" : "bg-black/70 text-white"
+          }`}
+        >
+          {box.id + 1}
+        </span>
+      </button>
+    );
+  });
+}
+
 type FrameWithBoxesProps = {
   frame: FrameDetections;
   alt: string;
@@ -33,10 +89,6 @@ type FrameWithBoxesProps = {
 
 /** The frame image with one clickable button drawn over each person the detector found. */
 export function FrameWithBoxes({ frame, alt, selectedId, onSelect }: FrameWithBoxesProps) {
-  // Draw big boxes first, so small boxes end up on top and can still be clicked
-  // when a far-away player stands "inside" a closer player's box.
-  const people = [...frame.boxes].sort((a, b) => area(b) - area(a));
-
   return (
     <div
       className="relative w-full overflow-hidden rounded-xl bg-slate-900 shadow-sm"
@@ -45,40 +97,13 @@ export function FrameWithBoxes({ frame, alt, selectedId, onSelect }: FrameWithBo
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- the frame comes from our own API at runtime; next/image would only add host config */}
       <img src={frame.image_url} alt={alt} className="absolute inset-0 h-full w-full" />
-      {people.map((box) => {
-        const isSelected = box.id === selectedId;
-        const dimmed = selectedId !== null && !isSelected;
-        return (
-          <button
-            key={box.id}
-            type="button"
-            aria-pressed={isSelected}
-            aria-label={`Person ${box.id + 1} (${Math.round(box.conf * 100)}% sure)`}
-            title={`Person ${box.id + 1}`}
-            onClick={() => onSelect(box.id)}
-            style={boxStyle(box, frame.width, frame.height)}
-            className={[
-              "absolute rounded-sm border-2 transition",
-              // An invisible margin around each box makes tiny far-away players easier to tap on a phone.
-              "before:absolute before:-inset-2",
-              "focus-visible:ring-4 focus-visible:ring-amber-300 focus-visible:outline-none",
-              isSelected
-                ? "z-10 border-emerald-400 bg-emerald-400/25 shadow-[0_0_0_2px_rgba(6,78,59,0.8)]"
-                : "border-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] hover:bg-white/20",
-              dimmed ? "opacity-50" : "",
-            ].join(" ")}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 left-0 rounded-br px-1 text-[10px] leading-4 font-bold ${
-                isSelected ? "bg-emerald-400 text-emerald-950" : "bg-black/70 text-white"
-              }`}
-            >
-              {box.id + 1}
-            </span>
-          </button>
-        );
-      })}
+      <PeopleButtons
+        boxes={frame.boxes}
+        width={frame.width}
+        height={frame.height}
+        selectedId={selectedId}
+        onSelect={onSelect}
+      />
     </div>
   );
 }

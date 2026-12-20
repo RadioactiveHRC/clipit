@@ -1,33 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   describeError,
   getFrame,
   getVideo,
   saveSelection,
+  startTracking,
   type FrameDetections,
   type Selection,
   type VideoMeta,
 } from "@/lib/api";
 import { BoxThumbnail, FrameWithBoxes } from "@/components/FrameWithBoxes";
+import { primaryButton, secondaryButton } from "@/components/buttonStyles";
+import { VideoFacts } from "@/components/VideoFacts";
+import { formatClock } from "@/lib/format";
 
 // We look 2 seconds in first, because frame 0 is often a black fade-in or a title card.
 const FIRST_LOOK_T = 2;
 const STEP_SECONDS = 5;
-
-/** 83.4 -> "1:23" */
-function formatClock(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-const buttonBase =
-  "rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:ring-4 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50";
-const primaryButton = `${buttonBase} bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-300`;
-const secondaryButton = `${buttonBase} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 focus-visible:ring-emerald-300`;
 
 /** Grey placeholder shaped like the frame, shown while the server finds people. */
 export function PickerSkeleton({ aspect = "16 / 9" }: { aspect?: string }) {
@@ -164,6 +157,7 @@ export default function PlayerPicker() {
 
       {saved ? (
         <SuccessCard
+          videoId={videoId}
           frame={frame && frame.t === saved.t ? frame : null}
           selection={saved}
           onPickAgain={() => setSaved(null)}
@@ -278,41 +272,6 @@ export default function PlayerPicker() {
   );
 }
 
-function VideoFacts({ video }: { video: VideoMeta }) {
-  return (
-    <section aria-label="About this video" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-        <div className="col-span-2 min-w-0 sm:col-span-1">
-          <dt className="text-slate-500">File</dt>
-          <dd className="truncate font-medium text-slate-900" title={video.filename}>
-            {video.filename}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-slate-500">Fingerprint</dt>
-          <dd className="font-mono font-medium text-slate-900" title={`SHA-256: ${video.sha256}`}>
-            {video.sha256.slice(0, 12)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-slate-500">Length</dt>
-          <dd className="font-medium text-slate-900">{formatClock(video.duration)}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-500">Resolution</dt>
-          <dd className="font-medium text-slate-900">
-            {video.width}×{video.height}
-          </dd>
-        </div>
-      </dl>
-      <p className="mt-3 text-xs text-slate-500">
-        The fingerprint is the start of the file&apos;s SHA-256 hash. Change a single byte of the video and it
-        changes completely, which is how clips will be checked against the original later.
-      </p>
-    </section>
-  );
-}
-
 type PickBarProps = {
   frame: FrameDetections;
   timeLabel: string;
@@ -351,12 +310,30 @@ function PickBar({ frame, timeLabel, selectedId, saving, onConfirm }: PickBarPro
 }
 
 type SuccessCardProps = {
+  videoId: string;
   frame: FrameDetections | null; // the frame the pick was made on, once it has loaded
   selection: Selection;
   onPickAgain: () => void;
 };
 
-function SuccessCard({ frame, selection, onPickAgain }: SuccessCardProps) {
+function SuccessCard({ videoId, frame, selection, onPickAgain }: SuccessCardProps) {
+  const router = useRouter();
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  // Ask the server to start following this player, then open the page that shows its progress.
+  async function beginTracking() {
+    setStarting(true);
+    setStartError(null);
+    try {
+      await startTracking(videoId);
+      router.push(`/videos/${encodeURIComponent(videoId)}/track`);
+    } catch (err) {
+      setStartError(describeError(err));
+      setStarting(false); // on success we keep "Starting…" until the next page appears
+    }
+  }
+
   return (
     <section
       aria-live="polite"
@@ -368,19 +345,32 @@ function SuccessCard({ frame, selection, onPickAgain }: SuccessCardProps) {
         <div className="h-48 w-24 shrink-0 animate-pulse rounded-lg bg-emerald-100" aria-hidden="true" />
       )}
       <div className="flex flex-col gap-3">
-        <h2 className="text-2xl font-bold tracking-tight text-emerald-900">Got it. Tracking comes next.</h2>
+        <h2 className="text-2xl font-bold tracking-tight text-emerald-900">Got it. Ready to track.</h2>
         <p className="text-emerald-900/80">
-          You picked this player at {formatClock(selection.t)}. Next, ClipIt will follow them through the whole
-          game and find their biggest plays.
+          You picked this player at {formatClock(selection.t)}. Next, ClipIt follows them through the whole game so
+          it can find their biggest plays.
         </p>
         <div className="flex flex-wrap justify-center gap-3 sm:justify-start">
-          <button type="button" className={secondaryButton} onClick={onPickAgain}>
+          <button
+            type="button"
+            className={`${primaryButton} px-6 py-3 text-base`}
+            disabled={starting}
+            onClick={beginTracking}
+          >
+            {starting ? "Starting…" : "Start tracking"}
+          </button>
+          <button type="button" className={secondaryButton} onClick={onPickAgain} disabled={starting}>
             Pick someone else
           </button>
           <Link href="/upload" className={secondaryButton}>
             Upload another video
           </Link>
         </div>
+        {startError && (
+          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            {startError}
+          </p>
+        )}
       </div>
     </section>
   );

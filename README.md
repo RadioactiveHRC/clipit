@@ -20,7 +20,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 
 - [x] Milestone 1: monorepo scaffold
 - [x] Milestone 2: upload + pick your player
-- [ ] Milestone 3: player tracking
+- [x] Milestone 3: player tracking
 - [ ] Milestone 4: play detection + reel
 - [ ] Milestone 5: signed verification
 - [ ] Milestone 6: demo mode + polish
@@ -36,6 +36,34 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
   person. The frame is shrunk to 640 px wide first, which is much faster and still finds players.
 - You tap the box around you. If you're not in that frame, jump to any later moment and try again.
 - The YOLO weights (about 5 MB) download automatically into `storage/models/` the first time.
+
+### 2. Follow you through the whole game
+
+Tracking runs in two stages. The slow one runs once; the fast one re-runs every time you fix the track.
+
+```mermaid
+flowchart LR
+    V[Game film] --> A["Stage A, once (slow)<br/>every 3rd frame (~10 fps)<br/>shrink to 640 px<br/>YOLO: people + balls"]
+    A --> T["Tracker gives each person<br/>an id that stays the same<br/>frame to frame"]
+    T --> D[("detections.json.gz<br/>every box, id and<br/>jersey colors")]
+    P["Your pick + your fixes<br/>(anchors)"] --> B
+    D --> B["Stage B, instant<br/>follow your id;<br/>if it vanishes, find you again<br/>by jersey color near<br/>where you were"]
+    B --> K[("track.json<br/>time, box, confidence<br/>for every sampled frame")]
+```
+
+- **Stage A (about 1.7 minutes for a 10-minute 720p game on a laptop CPU).** ClipIt reads every 3rd frame
+  of a 30 fps video, shrinks it to 640 px wide and runs YOLO once to find people and the ball. A small
+  [ByteTrack](https://arxiv.org/abs/2110.06864)-style tracker (`backend/clipit/bytetrack.py`) gives each
+  person an id that stays the same from frame to frame. For every person it also saves a **jersey color
+  fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
+- **Stage B (milliseconds).** Starting from the player you picked, ClipIt follows your id forward and
+  backward. When your id disappears (someone ran in front of you, or you left the frame) it looks for a
+  person **near where you were last seen** whose **jersey colors match**. The search circle grows the
+  longer you're gone, and after 3 seconds it only accepts a near-perfect color match.
+- **Fixing it.** If the box ever jumps to someone else, pause there and tap yourself. That adds an
+  "anchor", and Stage B re-runs from it in milliseconds, with no new AI pass.
+- **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
+  found again by color), everyone else in gray.
 
 ## Project layout
 
@@ -63,7 +91,12 @@ make check   # ruff + eslint, pytest, next build
 
 ## Honest limits
 
-_Filled in as each milestone lands._
+- **Tracking can lose you in crowds.** Two players in the **same jersey** who cross paths look identical
+  to a color fingerprint, so the box can jump to your teammate. That's why the fix button exists: one tap
+  and it's right from that moment on.
+- A player who leaves the frame is found again only when they come back looking similar (same jersey,
+  roughly the same size). Big lighting changes (sun to shade) can delay that.
+- Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.
 
 ## AI use
 
