@@ -11,6 +11,9 @@ storage/
 *.pt
 *.onnx
 *.engine
+# Ultralytics' default output folders, which it points at the repo root (see backend/clipit/detect.py)
+runs/
+weights/
 
 # Python
 .venv/

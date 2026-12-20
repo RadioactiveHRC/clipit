@@ -19,7 +19,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 ## Status
 
 - [x] Milestone 1: monorepo scaffold
-- [ ] Milestone 2: upload + pick your player
+- [x] Milestone 2: upload + pick your player
 - [ ] Milestone 3: player tracking
 - [ ] Milestone 4: play detection + reel
 - [ ] Milestone 5: signed verification
@@ -27,7 +27,15 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 
 ## How it works
 
-_Filled in as each milestone lands._
+### 1. Upload and pick your player
+
+- The upload is streamed to disk in 1 MB pieces while a **SHA-256 fingerprint** is computed. That fingerprint
+  identifies the exact original file: change one byte and it changes completely. Every clip ClipIt makes is
+  later tied back to it.
+- ClipIt grabs the frame at 0:02 and runs **YOLO** (the smallest model, `yolo11n`, on the CPU) to box every
+  person. The frame is shrunk to 640 px wide first, which is much faster and still finds players.
+- You tap the box around you. If you're not in that frame, jump to any later moment and try again.
+- The YOLO weights (about 5 MB) download automatically into `storage/models/` the first time.
 
 ## Project layout
 

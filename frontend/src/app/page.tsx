@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 px-5 py-16">
@@ -7,6 +9,14 @@ export default function Home() {
         ClipIt cuts a player&apos;s highlights from full game film and gives every clip a signed link back to the
         original footage. Coming together during Cosmo Hacks 2026.
       </p>
+      <div>
+        <Link
+          href="/upload"
+          className="inline-flex items-center rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-emerald-700 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
+        >
+          Upload game film
+        </Link>
+      </div>
     </main>
   );
 }
