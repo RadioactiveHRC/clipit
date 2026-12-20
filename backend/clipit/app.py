@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, jobs, track_api, videos
+from . import config, jobs, plays_api, reels_api, scratch, track_api, videos
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    scratch.clean_scratch()  # half-made reels/debug videos from a render the last run never finished
     yield
     # Shutting down (or reloading after a code change): stop background jobs so we can quit now.
     # Their records then say "Interrupted, please start again".
@@ -40,3 +41,7 @@ app.include_router(videos.router)
 
 # Milestone 3: follow the picked player through the whole game (+ fix the track, debug video).
 app.include_router(track_api.router)
+
+# Milestone 4: find the best plays, review them, and make a highlight reel with a title card.
+app.include_router(plays_api.router)
+app.include_router(reels_api.router)

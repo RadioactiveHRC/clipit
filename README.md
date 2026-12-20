@@ -21,7 +21,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 - [x] Milestone 1: monorepo scaffold
 - [x] Milestone 2: upload + pick your player
 - [x] Milestone 3: player tracking
-- [ ] Milestone 4: play detection + reel
+- [x] Milestone 4: play detection + reel
 - [ ] Milestone 5: signed verification
 - [ ] Milestone 6: demo mode + polish
 
@@ -65,6 +65,42 @@ flowchart LR
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
+### 3. Find your plays and cut a reel
+
+```mermaid
+flowchart LR
+    K[("track.json<br/>(where you are)")] --> S1["Speed burst<br/>body heights per second,<br/>camera pans subtracted"]
+    D[("detections.json.gz<br/>(balls)")] --> S2["Ball near you<br/>within one body height"]
+    A["Game audio<br/>(ffmpeg)"] --> S3["Crowd got loud<br/>a jump above the<br/>usual noise level"]
+    S1 --> C["Score every second<br/>45% speed + 30% ball + 25% crowd<br/>(lower when we can't see you)"]
+    S2 --> C
+    S3 --> C
+    C --> P["Hot seconds -> plays<br/>4-10 s with a lead-in,<br/>ranked best first"]
+    P --> U["You keep, skip<br/>or trim each play"]
+    U --> R["ffmpeg cuts each clip,<br/>adds the badge, joins them<br/>after a title card"]
+```
+
+- **Three signals, one score per second.** No new AI pass is needed: tracking already saved where you are
+  and where the ball is in every sampled frame.
+  - *Speed:* how far you moved in half a second, measured in **your own body heights**, so a far-away
+    sprint counts the same as a close-up one. If everyone on screen shifts together, that's the camera
+    panning, so it's subtracted. Each game is compared with itself: your fastest 5% of seconds score highest.
+  - *Ball:* how often a ball was within one body height of you in that second.
+  - *Crowd:* ffmpeg pulls out the sound; a second scores when it's much louder than the 20 seconds around
+    it (a cheer), not just loud (a noisy gym).
+- **From seconds to plays.** Seconds well above the game's normal level are "hot". Hot seconds close together
+  become one play, with 2 s added before (the lead-up) and 1.5 s after, kept between 4 and 10 seconds and
+  never overlapping. Plays are ranked by their best second. The "game energy" chart on the plays page shows
+  all of this, so you can see *why* each play was picked.
+- **The reel.** Each kept clip is cut from the original film **frame-accurately** (re-encoded, not just
+  copied), and gets a small "Verified by ClipIt" badge with the reel's short link. A title card with your
+  name, number, position and class year goes first. The reel remembers exactly which seconds of the full
+  game every clip came from; Milestone 5 uses that to prove it.
+- **Your name never touches the ffmpeg command line.** The title card and badge are drawn as images with
+  Pillow and laid over the video, so typing something tricky in the name box can't change what ffmpeg does.
+- Speed on a laptop CPU: finding plays in a 10-minute game takes about half a second; an 8-clip reel takes
+  about 4 seconds.
+
 ## Project layout
 
 ```
@@ -97,6 +133,14 @@ make check   # ruff + eslint, pytest, next build
 - A player who leaves the frame is found again only when they come back looking similar (same jersey,
   roughly the same size). Big lighting changes (sun to shade) can delay that.
 - Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.
+- **Play detection is a smart guess, not a judge of skill.** It finds moments where you moved fast, the
+  ball was near you, or the crowd reacted. A great defensive read while standing still won't score high,
+  which is why you choose and trim the clips yourself.
+- If the box sat on a teammate for a few seconds, those seconds count as *their* speed. Fix the track
+  before finding plays.
+- **The ball is often missed.** YOLO looks at a 640 px copy of each frame, where a ball across the court
+  is only a few pixels wide. So "ball nearby" mostly lights up for close-up moments; finding plays leans on
+  your speed and the crowd's noise.
 
 ## AI use
 

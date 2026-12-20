@@ -288,6 +288,7 @@ def test_debug_video(client, store, tracked, tmp_path):
     job = client.post(f"/api/videos/{video_id}/debug-video")
     assert job.status_code == 202 and job.json()["status"] == "done", job.text
     assert client.get(f"/api/videos/{video_id}/jobs/debug").json()["status"] == "done"
+    assert not list(store.local_path("tmp").iterdir())  # the half-made copy in storage/tmp is gone
 
     response = client.get(f"/api/videos/{video_id}/debug.mp4")
     assert response.status_code == 200 and response.headers["content-type"] == "video/mp4"

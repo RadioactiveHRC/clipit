@@ -18,10 +18,12 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
+from .errors import FriendlyError
 from .storage import Storage, get_storage
 
 QUEUED, RUNNING, DONE, ERROR = "queued", "running", "done", "error"
 INTERRUPTED = "Interrupted, please start again"
+CRASHED = "Something went wrong while working on your video. Please try again."
 MIN_SAVE_INTERVAL_S = 0.5  # save progress at most twice a second (tests set 0 to see every step)
 RUN_INLINE = False  # tests set True: the job then finishes before start_job returns
 
@@ -168,10 +170,15 @@ def _run(store: Storage, video_id: str, record: dict, work: JobWork) -> None:
             "error": INTERRUPTED,
             "eta_seconds": None,
         }
-    except Exception as exc:  # any crash must end up in the record, or the website waits forever
+    except FriendlyError as exc:  # a problem we explain to the athlete in plain words
+        logger.warning("Job %s failed: %s", key, exc)
+        final = {**report.record, "status": ERROR, "message": "Something went wrong.", "eta_seconds": None}
+        final["error"] = str(exc)
+    except Exception:  # any crash must end up in the record, or the website waits forever
+        # The details (maybe ffmpeg output or file paths) go to the server log, not the public record.
         logger.exception("Job %s failed", key)
         final = {**report.record, "status": ERROR, "message": "Something went wrong.", "eta_seconds": None}
-        final["error"] = str(exc) or type(exc).__name__
+        final["error"] = CRASHED
     final["finished_at"] = _now()
     with _lock:
         store.write_json(key, final)

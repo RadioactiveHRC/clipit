@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   describeError,
@@ -9,8 +8,8 @@ import {
   getTrack,
   getVideo,
   isJobActive,
-  isNotFound,
   startTracking,
+  unlessMissing,
   type Job,
   type Track,
   type VideoMeta,
@@ -29,16 +28,6 @@ type Phase =
   | { kind: "failed"; message: string }
   | { kind: "ready"; track: Track };
 
-/** Turn "404 not found" into null, so "not made yet" isn't treated as an error. */
-async function unlessMissing<T>(promise: Promise<T>): Promise<T | null> {
-  try {
-    return await promise;
-  } catch (err) {
-    if (isNotFound(err)) return null;
-    throw err;
-  }
-}
-
 /** Grey placeholder shaped like the video, shown while the page loads. */
 export function TrackSkeleton() {
   return (
@@ -49,8 +38,7 @@ export function TrackSkeleton() {
   );
 }
 
-export default function TrackView() {
-  const { id: videoId } = useParams<{ id: string }>();
+export default function TrackView({ videoId }: { videoId: string }) {
   const [video, setVideo] = useState<VideoMeta | null>(null);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });

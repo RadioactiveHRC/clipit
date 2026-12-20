@@ -15,10 +15,8 @@ import hashlib
 import json
 import math
 import shutil
-import tempfile
 import threading
 from functools import partial
-from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -34,13 +32,14 @@ from .detection_pass import (
     save_detections,
     to_sampled_frames,
 )
+from .scratch import scratch_dir
 from .storage import Storage, get_storage
 from .tracking import Anchor, SampledFrame, follow, nearest_frame_index, summarize
 from .videos import load_meta, source_key, video_folder
 
 router = APIRouter(prefix="/api")
 
-JOB_NAMES = ("track", "debug")
+JOB_NAMES = ("track", "debug", "plays")  # "plays" is Milestone 4 (plays_api.py)
 NOT_TRACKED = "This video hasn't been tracked yet. Start tracking first."
 DEBUG_OUTDATED = "You fixed the track after this debug video was drawn. Render it again."
 # One anchor change at a time, so two quick clicks can't both read the old list and undo each other.
@@ -149,7 +148,7 @@ def _save_anchors(store: Storage, video_id: str, selection: dict, anchors: list[
     store.write_json(_key(video_id, "anchors.json"), {"selection": selection, "anchors": anchors})
 
 
-def _detections(store: Storage, video_id: str) -> tuple[dict, list[SampledFrame], list[float]]:
+def cached_detections(store: Storage, video_id: str) -> tuple[dict, list[SampledFrame], list[float]]:
     """(video facts, sampled frames, their times), read from detections.json.gz or the memory cache."""
     key = detections_key(video_id)
     if not store.exists(key):
@@ -177,7 +176,7 @@ def _point_json(point) -> dict:
     }
 
 
-def _fingerprint(data: bytes) -> str:
+def fingerprint(data: bytes) -> str:
     """A short fingerprint of a file's contents: change one byte and it changes completely."""
     return hashlib.sha256(data).hexdigest()[:16]
 
@@ -188,7 +187,7 @@ def _debug_is_current(store: Storage, video_id: str) -> bool:
     if not all(store.exists(_key(video_id, name)) for name in names):
         return False
     drawn_from = store.read_json(_key(video_id, "debug.json")).get("track")
-    return drawn_from == _fingerprint(store.read_bytes(_key(video_id, "track.json")))
+    return drawn_from == fingerprint(store.read_bytes(_key(video_id, "track.json")))
 
 
 def _debug_record(store: Storage, video_id: str, record: dict) -> dict:
@@ -204,7 +203,7 @@ def _debug_record(store: Storage, video_id: str, record: dict) -> dict:
 def refollow(store: Storage, video_id: str) -> dict:
     """Run stage B (follow) from the saved detections and anchors, and save track.json."""
     selection = _selection(store, video_id)
-    facts, frames, _ = _detections(store, video_id)
+    facts, frames, _ = cached_detections(store, video_id)
     anchors = load_anchors(store, video_id, selection)
     points = follow(frames, [Anchor(a["t"], tuple(a["box"])) for a in anchors])
     summary = summarize(points)
@@ -251,12 +250,12 @@ def _debug_job(store: Storage, meta: dict, report: jobs.Reporter) -> str:
     detections = load_detections(store, video_id)
     raw_track = store.read_bytes(_key(video_id, "track.json"))  # read once, so the fingerprint matches
     # ffmpeg writes to a temporary file first; only a finished video is copied into storage.
-    with tempfile.TemporaryDirectory() as folder:
-        out = Path(folder) / "debug.mp4"
+    with scratch_dir(store, "clipit-debug-") as folder:  # storage/tmp, cleaned at startup if we crash
+        out = folder / "debug.mp4"
         render_debug_video(store.local_path(source_key(meta)), detections, json.loads(raw_track), out, report)
         with out.open("rb") as src, store.open_write(_key(video_id, "debug.mp4")) as dst:
             shutil.copyfileobj(src, dst)
-    store.write_json(_key(video_id, "debug.json"), {"track": _fingerprint(raw_track)})
+    store.write_json(_key(video_id, "debug.json"), {"track": fingerprint(raw_track)})
     return "Debug video ready."
 
 
@@ -307,7 +306,7 @@ def tracks_at(video_id: str, t: float) -> dict:
     """Everyone the detection pass saw at the sampled frame nearest t (no new YOLO run)."""
     load_meta(video_id)
     _check_time(t)
-    facts, frames, times = _detections(get_storage(), video_id)
+    facts, frames, times = cached_detections(get_storage(), video_id)
     frame = frames[nearest_frame_index(times, t)]
     people = [
         {"id": n, "box": list(p.box), "conf": p.conf, "track_id": p.track_id}
@@ -323,7 +322,7 @@ def add_anchor(video_id: str, body: AnchorRequest) -> dict:
     _check_time(body.t)
     store = get_storage()
     selection = _selection(store, video_id)
-    _, frames, times = _detections(store, video_id)
+    _, frames, times = cached_detections(store, video_id)
     with _anchor_lock:
         index = nearest_frame_index(times, body.t)
         frame = frames[index]
@@ -348,7 +347,7 @@ def delete_anchor(video_id: str, t: float) -> dict:
     _check_time(t)
     store = get_storage()
     selection = _selection(store, video_id)
-    _, _, times = _detections(store, video_id)
+    _, _, times = cached_detections(store, video_id)
     with _anchor_lock:
         index = nearest_frame_index(times, t)
         anchors = load_anchors(store, video_id, selection)

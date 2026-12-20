@@ -9,6 +9,7 @@ The video is 640 px wide at the sampled frame rate (about 10 fps), saved as H.26
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -17,7 +18,10 @@ import cv2
 import numpy as np
 
 from .detection_pass import ProgressFn
+from .errors import FriendlyError
 from .media import ffmpeg_exe
+
+logger = logging.getLogger(__name__)
 
 DEBUG_WIDTH = 640
 YOU_COLOR = (60, 220, 60)  # green (OpenCV colors are Blue, Green, Red)
@@ -83,7 +87,7 @@ def render_debug_video(
     out_w, out_h = output_size(width, height)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        raise ValueError("OpenCV could not open the video.")
+        raise FriendlyError("OpenCV could not open the video.")
     # ffmpeg wants the exact rate as a fraction: 29.97 fps is really 30000/1001, so every 3rd frame
     # of it is 10000/1001 fps.
     rate = Fraction(cap.get(cv2.CAP_PROP_FPS)).limit_denominator(1001) / step
@@ -126,5 +130,6 @@ def render_debug_video(
     _, errors = process.communicate()  # closes ffmpeg's input and waits for it to finish
     if process.returncode != 0 or written == 0:
         reason = errors.decode(errors="replace").strip()
-        raise RuntimeError(f"ffmpeg could not make the debug video: {reason}")
+        logger.error("ffmpeg could not make the debug video: %s", reason)  # names server files: log only
+        raise FriendlyError("We couldn't draw the debug video. Please try again.")
     return written

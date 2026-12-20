@@ -4,6 +4,7 @@ import threading
 import time
 
 from clipit import jobs
+from clipit.errors import FriendlyError
 
 VIDEO = "0123456789ab"
 
@@ -54,14 +55,27 @@ def test_only_one_job_runs_at_a_time(store):
     assert wait_until_finished("debug", store)["message"] == "second"
 
 
-def test_a_crash_ends_up_in_the_record(store, monkeypatch):
+def test_a_friendly_error_is_shown_as_written(store, monkeypatch):
     monkeypatch.setattr(jobs, "RUN_INLINE", True)
 
     def work(report):
-        raise ValueError("The video has no frames we can decode.")
+        raise FriendlyError("The video has no frames we can decode.")
 
     record = jobs.start_job(VIDEO, "track", work, store)
     assert record["status"] == "error" and record["error"] == "The video has no frames we can decode."
+    assert record["finished_at"] and not jobs.is_active(VIDEO, "track")
+
+
+def test_any_other_crash_is_recorded_without_its_details(store, monkeypatch):
+    # Crash messages can contain ffmpeg output or server file paths, and job records are public.
+    monkeypatch.setattr(jobs, "RUN_INLINE", True)
+
+    def work(report):
+        raise RuntimeError("ffmpeg failed: /Users/someone/clipit/storage/videos/abc/source.mp4: bad data")
+
+    record = jobs.start_job(VIDEO, "track", work, store)
+    assert record["status"] == "error" and record["error"] == jobs.CRASHED
+    assert "/Users" not in str(record)
     assert record["finished_at"] and not jobs.is_active(VIDEO, "track")
 
 

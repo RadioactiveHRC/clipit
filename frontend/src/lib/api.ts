@@ -1,6 +1,8 @@
 // Everything the website needs to talk to the ClipIt backend lives here, so the
 // pages never build URLs or parse errors by hand.
 
+import type { Play, PlayStatus, PlayerInfo, Plays, Reel } from "@/lib/playTypes";
+
 // Where the backend runs. NEXT_PUBLIC_ means Next.js copies it into the browser bundle.
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
@@ -249,6 +251,16 @@ export function isNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404;
 }
 
+/** Turn "404 not found" into null, so "not made yet" isn't treated as an error. */
+export async function unlessMissing<T>(promise: Promise<T>): Promise<T | null> {
+  try {
+    return await promise;
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
 // ---- Milestone 3 helpers ----
 
 /** The original upload, for the <video> player. The server supports seeking (Range requests). */
@@ -304,4 +316,82 @@ export function startDebugVideo(id: string): Promise<Job> {
 export function debugVideoUrl(id: string, version?: string | null): string {
   const url = `${API_URL}${videoPath(id)}/debug.mp4`;
   return version ? `${url}?v=${encodeURIComponent(version)}` : url;
+}
+
+// ---- Milestone 4: plays and reels ----
+
+export type { Play, PlayStatus, PlayerInfo, Plays, Reel, ReelClip, ReelStatus, ScoreSecond } from "@/lib/playTypes";
+
+/** What PATCH /plays/{play_id} can change. Leave a field out to keep it. */
+export type PlayChange = { status?: PlayStatus; start?: number; end?: number };
+
+// Reel ids are 10 random lowercase letters and digits. We check the shape before asking the server.
+const REEL_ID = /^[a-z0-9]{10}$/;
+
+export function isValidReelId(reelId: string): boolean {
+  return REEL_ID.test(reelId);
+}
+
+const reelPath = (reelId: string) => `/api/reels/${encodeURIComponent(reelId)}`;
+
+const jsonInit = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Score every second of the game and pick the best plays. Runs as the background job "plays". */
+export function startPlays(id: string): Promise<Job> {
+  return request<Job>(`${videoPath(id)}/plays`, { method: "POST" });
+}
+
+/** The plays found last time. 404 means "find plays" was never run. */
+export function getPlays(id: string): Promise<Plays> {
+  return request<Plays>(`${videoPath(id)}/plays`);
+}
+
+/** Keep, skip, or trim one play. The server checks the trim limits and answers with the updated play. */
+export function updatePlay(id: string, playId: string, change: PlayChange): Promise<Play> {
+  return request<Play>(`${videoPath(id)}/plays/${encodeURIComponent(playId)}`, jsonInit("PATCH", change));
+}
+
+/** The name, number, position and class year saved for this video. 404 means none saved yet. */
+export function getPlayer(id: string): Promise<PlayerInfo> {
+  return request<PlayerInfo>(`${videoPath(id)}/player`);
+}
+
+export function savePlayer(id: string, player: PlayerInfo): Promise<PlayerInfo> {
+  return request<PlayerInfo>(`${videoPath(id)}/player`, jsonInit("PUT", player));
+}
+
+/**
+ * Start making a reel from these plays, in this order. 409 means another reel is still being made.
+ * playsFoundAt (Plays.created_at) lets the server refuse if plays were found again since the page loaded.
+ */
+export function createReel(id: string, player: PlayerInfo, playIds: string[], playsFoundAt: string): Promise<Reel> {
+  const body = { player, play_ids: playIds, plays_created_at: playsFoundAt };
+  return request<Reel>(`${videoPath(id)}/reels`, jsonInit("POST", body));
+}
+
+export function getReel(reelId: string): Promise<Reel> {
+  return request<Reel>(reelPath(reelId));
+}
+
+/** Every reel made from this video, newest first. */
+export function listReels(id: string): Promise<Reel[]> {
+  return request<Reel[]>(`${videoPath(id)}/reels`);
+}
+
+/** The finished reel. The server supports seeking (Range requests). */
+export function reelVideoUrl(reelId: string): string {
+  return `${API_URL}${reelPath(reelId)}/reel.mp4`;
+}
+
+export function reelThumbUrl(reelId: string): string {
+  return `${API_URL}${reelPath(reelId)}/thumb.jpg`;
+}
+
+/** True when the server said "409 conflict" (for example: a reel is already being made). */
+export function isConflict(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
 }

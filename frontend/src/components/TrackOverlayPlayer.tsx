@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Track } from "@/lib/api";
 import { boxAt, contentRect } from "@/lib/trackMath";
+import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
 
 // Box colors on the video. Bright shades, because they sit on top of a busy court or field.
 const FOUND_COLOR = "#34d399"; // emerald-400: the tracker (or you) is sure this is you
@@ -93,6 +94,7 @@ export function TrackOverlayPlayer({
   // useEffectEvent: always call the parent's newest callbacks without re-attaching listeners.
   const reportTime = useEffectEvent((t: number) => onTimeChange?.(t));
   const reportPlay = useEffectEvent(() => onPlay?.());
+  usePauseWhenHidden(videoRef);
 
   // Keep `layout` up to date when the window resizes or the film's real size becomes known.
   useEffect(() => {

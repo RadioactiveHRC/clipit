@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { debugVideoUrl, describeError, getJob, isJobActive, isNotFound, startDebugVideo, type Job } from "@/lib/api";
 import { useJobPolling } from "@/lib/useJobPolling";
+import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
 import { JobProgress } from "@/components/JobProgress";
 import { secondaryButton } from "@/components/buttonStyles";
 
@@ -69,17 +70,8 @@ export function DebugVideoPanel({ videoId }: { videoId: string }) {
 
       {done && job && (
         <div className="flex flex-col gap-2">
-          <video
-            // finished_at changes after every render, so the browser never shows an old copy.
-            key={job.finished_at}
-            src={debugVideoUrl(videoId, job.finished_at)}
-            controls
-            playsInline
-            preload="metadata"
-            className="w-full rounded-lg bg-black"
-          >
-            Your browser can&apos;t play this video.
-          </video>
+          {/* finished_at changes after every render, so the browser never shows an old copy. */}
+          <DebugVideo key={job.finished_at} src={debugVideoUrl(videoId, job.finished_at)} />
           <a
             href={debugVideoUrl(videoId, job.finished_at)}
             download="clipit-debug.mp4"
@@ -104,5 +96,16 @@ export function DebugVideoPanel({ videoId }: { videoId: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** The rendered debug video. Its own component so it can pause itself when the page is hidden. */
+function DebugVideo({ src }: { src: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  usePauseWhenHidden(videoRef);
+  return (
+    <video ref={videoRef} src={src} controls playsInline preload="metadata" className="w-full rounded-lg bg-black">
+      Your browser can&apos;t play this video.
+    </video>
   );
 }

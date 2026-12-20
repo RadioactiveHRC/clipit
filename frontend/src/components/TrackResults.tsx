@@ -15,6 +15,7 @@ import {
 import { formatClock } from "@/lib/format";
 import { AnchorList } from "@/components/AnchorList";
 import { DebugVideoPanel } from "@/components/DebugVideoPanel";
+import { FindPlaysButton } from "@/components/FindPlaysButton";
 import { PeopleButtons } from "@/components/FrameWithBoxes";
 import { TrackOverlayPlayer } from "@/components/TrackOverlayPlayer";
 import { TrackSummary, TrackTimeline, timelineLength } from "@/components/TrackTimeline";
@@ -191,14 +192,7 @@ export function TrackResults({ videoId, video, track, onTrackChange }: TrackResu
 
       <DebugVideoPanel key={trackVersion} videoId={videoId} />
 
-      <section className="flex flex-col items-start gap-2 rounded-xl border border-dashed border-slate-300 p-4">
-        <button type="button" className={primaryButton} disabled aria-describedby="next-step-note">
-          Next: find plays (coming soon)
-        </button>
-        <p id="next-step-note" className="text-sm text-slate-600">
-          Next, ClipIt will use this track to spot your plays and cut them into clips.
-        </p>
-      </section>
+      <FindPlaysButton videoId={videoId} />
     </div>
   );
 }

@@ -21,6 +21,7 @@ import numpy as np
 
 from . import detect
 from .bytetrack import ByteTracker
+from .errors import FriendlyError
 from .jersey import torso_histogram
 from .storage import Storage
 from .tracking import Person, SampledFrame
@@ -71,10 +72,10 @@ def run_detection_pass(
     cap = cv2.VideoCapture(str(video_path))
     try:
         if not cap.isOpened():
-            raise ValueError("OpenCV could not open the video.")
+            raise FriendlyError("OpenCV could not open the video.")
         fps = float(cap.get(cv2.CAP_PROP_FPS))
         if fps <= 0:
-            raise ValueError("The video does not say how many frames per second it has.")
+            raise FriendlyError("The video does not say how many frames per second it has.")
         total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         step = sample_step(fps)
         tracker = ByteTracker(frame_rate=fps / step)
@@ -102,7 +103,7 @@ def run_detection_pass(
     finally:
         cap.release()
     if not frames:
-        raise ValueError("The video has no frames we can decode.")
+        raise FriendlyError("The video has no frames we can decode.")
     return {
         "fps": round(fps, 3),
         "sample_fps": round(fps / step, 4),

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   describeError,
@@ -35,8 +35,7 @@ export function PickerSkeleton({ aspect = "16 / 9" }: { aspect?: string }) {
   );
 }
 
-export default function PlayerPicker() {
-  const { id: videoId } = useParams<{ id: string }>();
+export default function PlayerPicker({ videoId }: { videoId: string }) {
 
   const [video, setVideo] = useState<VideoMeta | null>(null);
   const [fatalError, setFatalError] = useState<string | null>(null);

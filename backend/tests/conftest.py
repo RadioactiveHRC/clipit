@@ -6,8 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from clipit import detect, storage
+from clipit import detect, jobs, storage
 from clipit.app import app
+from tests import m4_game
 from tests.videos import make_test_video
 
 
@@ -70,3 +71,36 @@ def post_video(client):
             return client.post("/api/videos", files={"file": (name or path.name, f, "video/mp4")})
 
     return post
+
+
+# --- Milestone 4: a fake game with known highlights (tests/m4_game.py) ---
+
+
+@pytest.fixture
+def inline_jobs(monkeypatch):
+    """Background jobs finish inside the request, and every progress update is saved."""
+    monkeypatch.setattr(jobs, "RUN_INLINE", True)
+    monkeypatch.setattr(jobs, "MIN_SAVE_INTERVAL_S", 0.0)
+
+
+@pytest.fixture(scope="session")
+def game_video(tmp_path_factory) -> Path:
+    """The 30 s fake game film with crowd noise (made once for the whole test run)."""
+    return m4_game.make_game(tmp_path_factory.mktemp("m4") / "game.mp4")
+
+
+@pytest.fixture
+def tracked(client, store, post_video, game_video, inline_jobs) -> str:
+    """The game uploaded, stage A "done" (fake detections), you picked and followed. Returns the id."""
+    video_id = post_video(game_video).json()["id"]
+    m4_game.prepare(store, video_id)
+    assert client.post(f"/api/videos/{video_id}/track").json()["status"] == "done"
+    return video_id
+
+
+@pytest.fixture
+def found(client, tracked) -> tuple[str, dict]:
+    """...and the plays found. Returns (video id, GET /plays)."""
+    job = client.post(f"/api/videos/{tracked}/plays")
+    assert job.status_code == 202 and job.json()["status"] == "done", job.text
+    return tracked, client.get(f"/api/videos/{tracked}/plays").json()
