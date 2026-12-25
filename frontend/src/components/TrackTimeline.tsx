@@ -2,7 +2,7 @@
 
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import type { Track } from "@/lib/api";
-import { formatClock, formatPercent } from "@/lib/format";
+import { formatClock, formatClockTenths, formatLength, formatPercent } from "@/lib/format";
 import { buildSegments, lostSeconds, type SegmentKind } from "@/lib/trackMath";
 
 const SEGMENT_COLORS: Record<SegmentKind, string> = {
@@ -144,14 +144,15 @@ export function TrackTimeline({ track, duration, currentTime, onSeek }: TrackTim
 /** Three numbers that say how well tracking went, plus buttons to jump to the gaps. */
 export function TrackSummary({ track, onSeek }: { track: Track; onSeek: (t: number) => void }) {
   const { coverage, reacquisitions, lost_segments: gaps } = track.summary;
-  const lost = lostSeconds(gaps, 1 / track.sample_fps);
+  const sample = 1 / track.sample_fps;
+  const lost = lostSeconds(gaps, sample);
 
   return (
     <section aria-label="Tracking summary" className="flex flex-col gap-3">
       <dl className="grid grid-cols-3 gap-3">
         <Stat label="Found you" value={formatPercent(coverage)} hint="of the game" />
         <Stat label="Found you again" value={String(reacquisitions)} hint={reacquisitions === 1 ? "time" : "times"} />
-        <Stat label="Lost you" value={formatClock(lost)} hint={`in ${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"}`} />
+        <Stat label="Lost you" value={lost < 60 ? formatLength(lost) : formatClock(lost)} hint={`in ${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"}`} />
       </dl>
       {gaps.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -163,7 +164,8 @@ export function TrackSummary({ track, onSeek }: { track: Track; onSeek: (t: numb
               onClick={() => onSeek(start)}
               className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 font-mono text-xs text-rose-900 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
             >
-              {formatClock(start)}–{formatClock(end)}
+              {/* A gap ends when the last lost moment is over. Many are shorter than a second. */}
+              {formatClockTenths(start)}–{formatClockTenths(end + sample)}
             </button>
           ))}
           {gaps.length > MAX_GAP_BUTTONS && (
