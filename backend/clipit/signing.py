@@ -21,6 +21,7 @@ import os
 import threading
 from typing import Any
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -34,6 +35,10 @@ logger = logging.getLogger(__name__)
 
 class MissingKey(RuntimeError):
     """Reels were signed, but the key that signed them is gone (it must be restored, not replaced)."""
+
+
+class DamagedKey(ValueError):
+    """The key file is there, but it isn't an Ed25519 key any more (it must be restored, not replaced)."""
 
 
 def canonical_json(obj: Any) -> bytes:
@@ -77,9 +82,16 @@ def load_or_create_key(store: Storage) -> Ed25519PrivateKey:
                     os.fchmod(f.fileno(), 0o600)  # owner-only BEFORE the secret is written into it
                 f.write(pem)
             logger.info("Made a new signing key (fingerprint %s)", key_fingerprint(key.public_key()))
-        key = serialization.load_pem_private_key(store.read_bytes(KEY_KEY), password=None)
+        pem = store.read_bytes(KEY_KEY)
+    try:
+        key = serialization.load_pem_private_key(pem, password=None)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        key = None
     if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("The signing key file is not an Ed25519 key.")
+        raise DamagedKey(
+            f"The signing key ({KEY_KEY} in storage) is damaged: it isn't an Ed25519 key. Put a good copy of "
+            "it back. (If nothing was ever signed with it, delete it and ClipIt makes a new one.)"
+        )
     return key
 
 

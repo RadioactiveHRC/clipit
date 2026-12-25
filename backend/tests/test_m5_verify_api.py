@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi.testclient import TestClient
 
-from clipit import signing, uploads, verify_api
+from clipit import config, errors, signing, uploads, verify_api
 from clipit.app import app
 from clipit.videos import NO_FILE_MESSAGE
 from tests.test_m4_reels import make_reel
@@ -72,6 +72,31 @@ def test_a_lost_key_is_never_quietly_replaced(client, store, reel_id):
     assert not store.exists(signing.KEY_KEY)
 
 
+@pytest.mark.parametrize("damage", ["missing", "garbage"])
+def test_a_key_lost_while_the_server_runs_is_explained(client, store, reel_id, reel_file, damage):
+    if damage == "missing":
+        store.delete(signing.KEY_KEY)
+    else:
+        store.local_path(signing.KEY_KEY).write_text("not a key")
+    from_the_website = {"Origin": config.FRONTEND_ORIGIN}
+    for response in (
+        client.get(f"/api/verify/{reel_id}", headers=from_the_website),
+        client.get(f"/api/verify/{reel_id}/manifest.json", headers=from_the_website),
+        client.get("/api/public-key", headers=from_the_website),
+        check(client, reel_file),
+    ):
+        assert response.status_code == 503 and response.json()["detail"] == verify_api.NO_KEY
+
+
+def test_a_garbage_key_file_stops_the_server_with_a_clear_message(store):
+    path = store.local_path(signing.KEY_KEY)
+    path.parent.mkdir(parents=True)
+    path.write_text("not a key")
+    with pytest.raises(signing.DamagedKey, match="damaged"), TestClient(app):
+        pass
+    assert path.read_text() == "not a key"  # never replaced
+
+
 def test_a_new_key_is_logged_by_its_fingerprint_only(store, caplog):
     with caplog.at_level(logging.INFO, logger="clipit.signing"):
         key = signing.load_or_create_key(store)
@@ -81,6 +106,58 @@ def test_a_new_key_is_logged_by_its_fingerprint_only(store, caplog):
 def test_numbers_json_cant_write_are_never_signed():
     with pytest.raises(ValueError):
         signing.canonical_json({"duration": float("nan")})
+
+
+# --- Records that were copied or damaged ---
+
+
+def test_another_reels_record_doesnt_count_as_signed(client, store, found, reel_id):
+    """Its signature is real, but it promises something about ANOTHER reel."""
+    other = make_reel(client, found[0], ["p2"]).json()["reel_id"]
+    for name in ("manifest.json", "manifest.sig"):
+        store.local_path(f"reels/{other}/{name}").write_bytes(
+            store.local_path(f"reels/{reel_id}/{name}").read_bytes()
+        )
+    assert client.get(f"/api/verify/{reel_id}").json()["signature_valid"] is True
+    assert client.get(f"/api/verify/{other}").json()["signature_valid"] is False
+    copy = store.local_path(f"reels/{reel_id}/reel.mp4")
+    told = check(client, copy, reel_id=other).json()
+    assert told["signature_valid"] is False and "can't be trusted" in told["summary"]
+    found_by_itself = check(client, copy).json()
+    assert found_by_itself["signature_valid"] is True and found_by_itself["reel_id"] == reel_id
+
+
+@pytest.mark.parametrize("damaged", [b"", b"[]", b"null", b'"text"', b'{"reel": []}', b'{"reel": NaN}', b"{"])
+def test_one_damaged_record_doesnt_stop_everyone_elses_checks(client, store, found, reel_file, damaged):
+    other = make_reel(client, found[0], ["p2"]).json()["reel_id"]
+    store.local_path(f"reels/{other}/manifest.json").write_bytes(damaged)
+    result = check(client, reel_file)
+    assert result.status_code == 200 and result.json()["verdict"] == "verified"
+    for response in (
+        check(client, reel_file, reel_id=other),
+        client.get(f"/api/verify/{other}"),
+        client.get(f"/api/verify/{other}/manifest.json"),
+    ):
+        assert response.status_code == 409 and response.json()["detail"] == verify_api.DAMAGED
+
+
+@pytest.mark.parametrize("damaged", [b"", b"[]", b'{"status": '])
+def test_a_reel_file_cut_off_in_the_middle_is_explained(client, store, reel_id, damaged):
+    store.local_path(f"reels/{reel_id}/reel.json").write_bytes(damaged)
+    response = client.get(f"/api/verify/{reel_id}")
+    assert response.status_code == 409 and response.json()["detail"] == verify_api.DAMAGED
+
+
+def test_a_crash_reaches_the_website_as_a_plain_sentence(client, monkeypatch):
+    """Without this the browser hides the answer (no CORS headers) and the page says ClipIt is down."""
+
+    def crash(store):
+        raise RuntimeError("secret path /Users/someone/clipit")
+
+    monkeypatch.setattr(verify_api.signing, "public_key_info", crash)
+    response = client.get("/api/public-key", headers={"Origin": config.FRONTEND_ORIGIN})
+    assert response.status_code == 500 and response.json() == {"detail": errors.CRASHED}
+    assert response.headers["access-control-allow-origin"] == config.FRONTEND_ORIGIN
 
 
 # --- Verify pages ---

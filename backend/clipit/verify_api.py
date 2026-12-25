@@ -20,6 +20,7 @@ import re
 import threading
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
@@ -45,9 +46,11 @@ MAX_CHECK_MB = 500
 MAX_CHECK_BYTES = MAX_CHECK_MB * 1024 * 1024
 MAX_REELS_SEARCHED = 200  # "Check a reel" without a reel id compares against the newest 200 signed reels
 UNREADABLE = "We couldn't read that video."
+DAMAGED = "This reel's signed record is damaged, so it can't be checked."
+NO_KEY = "ClipIt can't check signatures right now: its signing key is missing or damaged."
 TOO_LONG = "That video is longer than 10 minutes. Check a highlight reel, not a whole game."
 BUSY = "ClipIt is busy checking other videos. Please try again in a minute."
-# Checking decodes the whole upload (up to 10 s of CPU for a 10-minute file): at most 2 at once, so a
+# Checking decodes the whole upload (up to 30 s of CPU for a 10-minute file): at most 2 at once, so a
 # few people checking can't slow down everyone's reels.
 _checking = threading.BoundedSemaphore(2)
 
@@ -59,15 +62,35 @@ def _signed(store: Storage, reel_id: str) -> tuple[dict, str]:
     """A finished reel's (manifest, signature), signing it now if it was made before Milestone 5. Else 404."""
     if not REEL_ID.fullmatch(reel_id) or not store.exists(reel_key(reel_id)):
         raise HTTPException(404, NOT_FOUND)  # the id is checked BEFORE storage is touched
-    if store.read_json(reel_key(reel_id)).get("status") != "done":
-        raise HTTPException(404, NOT_FOUND)  # still rendering, or failed: no verify page
     try:
+        if store.read_json(reel_key(reel_id))["status"] != "done":
+            raise HTTPException(404, NOT_FOUND)  # still rendering, or failed: no verify page
         return manifests.ensure_signed(store, reel_id)
+    except HTTPException:
+        raise
     except manifests.NotSignable:
         raise HTTPException(404, NOT_FOUND) from None
+    except (signing.MissingKey, signing.DamagedKey):
+        raise HTTPException(503, NO_KEY) from None
+    except (manifests.DamagedRecord, json.JSONDecodeError, KeyError, TypeError):
+        logger.exception("The saved record of reel %s is damaged", reel_id)
+        raise HTTPException(409, DAMAGED) from None
     except Exception:
         logger.exception("Could not sign reel %s", reel_id)
         raise HTTPException(500, "We couldn't prepare this verify page. Please try again.") from None
+
+
+def _public_key(store: Storage) -> Ed25519PublicKey:
+    try:
+        return signing.load_or_create_key(store).public_key()
+    except (signing.MissingKey, signing.DamagedKey):
+        logger.exception("The signing key can't be used")
+        raise HTTPException(503, NO_KEY) from None
+
+
+def _signature_valid(reel_id: str, manifest: dict, signature: str, public: Ed25519PublicKey) -> bool:
+    """Signed by ClipIt, and for THIS reel: another reel's record copied here has a real signature too."""
+    return manifest.get("reel_id") == reel_id and signing.verify_manifest(manifest, signature, public)
 
 
 def reel_id_from_text(text: str) -> str:
@@ -97,7 +120,9 @@ def _clip_rows(reel_id: str, manifest: dict) -> list[dict]:
 @router.get("/public-key")
 def public_key() -> dict:
     """The server's public key, so anyone can check ClipIt's signatures themselves."""
-    return signing.public_key_info(get_storage())
+    store = get_storage()
+    _public_key(store)  # a plain sentence if the key is gone
+    return signing.public_key_info(store)
 
 
 @router.get("/verify/{reel_id}")
@@ -105,10 +130,10 @@ def verify_reel(reel_id: str) -> dict:
     """Everything the public verify page (/v/<reel_id>) shows."""
     store = get_storage()
     manifest, signature = _signed(store, reel_id)
-    public = signing.load_or_create_key(store).public_key()
+    public = _public_key(store)
     return {
         "reel_id": reel_id,
-        "signature_valid": signing.verify_manifest(manifest, signature, public),
+        "signature_valid": _signature_valid(reel_id, manifest, signature, public),
         "signature": signature,
         "key_fingerprint": signing.key_fingerprint(public),
         "manifest": manifest,
@@ -144,6 +169,7 @@ def download_manifest(reel_id: str) -> Response:
         signed = json.dumps(bundle["manifest"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         key.verify(base64.b64decode(bundle["signature"]), signed.encode("utf-8"))
         # No error = genuine and unchanged. Any edit raises cryptography's InvalidSignature.
+        assert bundle["manifest"]["reel_id"] == "k3j9x2m4qa"  # ...and it is about THIS reel
 
     The signed bytes are what Python's json.dumps writes (sorted keys, no spaces; a number like 3.0
     stays "3.0", where JavaScript would write "3"). So that any language can check it, the bundle
@@ -153,7 +179,7 @@ def download_manifest(reel_id: str) -> Response:
     """
     store = get_storage()
     manifest, signature = _signed(store, reel_id)
-    public = signing.public_key_info(store)["public_key"]
+    public = base64.b64encode(signing.raw_public_key(_public_key(store))).decode("ascii")
     signed_bytes = base64.b64encode(signing.canonical_json(manifest)).decode("ascii")
     bundle = {
         "manifest": manifest,
@@ -227,7 +253,7 @@ def _newest_signed(store: Storage) -> list[tuple[dict, str]]:
         except (OSError, ValueError):  # deleted a moment ago, or a damaged file: skip it, check the rest
             logger.warning("Check a reel: skipped unreadable manifest of reel %s", reel.name)
             continue
-        if saved is not None:
+        if saved is not None and saved[0].get("reel_id") == reel.name:  # (else: another reel's, copied)
             pairs.append(saved)
     return pairs
 
@@ -248,10 +274,10 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
     if not _checking.acquire(blocking=False):
         raise HTTPException(503, BUSY)
     try:
-        public = signing.load_or_create_key(store).public_key()
+        public = _public_key(store)
         if reel_id:  # "check against THIS reel"
             manifest, signature = _signed(store, reel_id)
-            named = [(manifest, signing.verify_manifest(manifest, signature, public))]
+            named = [(manifest, _signature_valid(reel_id, manifest, signature, public))]
             return reel_check.check_file(path, named, sha256=sha256, chosen=True)[1]
         candidates = [(m, signing.verify_manifest(m, sig, public)) for m, sig in _newest_signed(store)]
         return reel_check.check_file(path, candidates, sha256=sha256)[1]
@@ -260,7 +286,7 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
     except reel_check.VideoTooLong:
         raise HTTPException(400, TOO_LONG) from None
     except reel_check.BadManifest:
-        raise HTTPException(409, "This reel's signed record is damaged, so it can't be checked.") from None
+        raise HTTPException(409, DAMAGED) from None
     finally:
         _checking.release()
 

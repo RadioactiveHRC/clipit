@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config, jobs, plays_api, reels_api, scratch, signing, track_api, verify_api, videos
+from .errors import PlainCrashes
 from .storage import get_storage
 
 
@@ -22,6 +23,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ClipIt Verified API", lifespan=lifespan)
+
+# Added first, so it sits inside the CORS middleware below (the last one added is the outermost).
+app.add_middleware(PlainCrashes)
 
 # The frontend runs on a different port, so the browser needs permission to call us.
 # People type both "localhost" and "127.0.0.1", so allow the 127.0.0.1 spelling too.

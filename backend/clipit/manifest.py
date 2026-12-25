@@ -37,7 +37,8 @@ from .hashing import sha256_file
 from .reel_render import ClipPlan
 from .reels_api import REEL_ID, reel_key
 from .scratch import scratch_dir
-from .signing import load_or_create_key, sign_manifest
+from .signed_reel import DAMAGED, read_manifest
+from .signing import canonical_json, load_or_create_key, sign_manifest
 from .storage import Storage
 from .title_card import title_fingerprint
 from .videos import VIDEO_ID_PATTERN, source_key, video_folder
@@ -55,6 +56,10 @@ _locks_guard = threading.Lock()
 
 class NotSignable(Exception):
     """This reel can't be signed: it isn't finished, or the game film it was cut from is gone or changed."""
+
+
+class DamagedRecord(ValueError):
+    """The saved manifest or reel.json isn't readable any more (cut off, or edited by hand)."""
 
 
 def manifest_key(reel_id: str) -> str:
@@ -273,13 +278,23 @@ def _lock_for(reel_id: str) -> threading.Lock:
 
 
 def load_signed(store: Storage, reel_id: str) -> tuple[dict, str] | None:
-    """The saved (manifest, signature) of a reel, or None if it was never signed. Builds nothing."""
+    """The saved (manifest, signature) of a reel, or None if it was never signed. Builds nothing.
+
+    Raises DamagedRecord if the file isn't a manifest at all. (One that was edited but still has the
+    right shape is returned as it is: its signature won't fit.)
+    """
     if not REEL_ID.fullmatch(reel_id):
         return None
     if not (store.exists(signature_key(reel_id)) and store.exists(manifest_key(reel_id))):
         return None
     signature = store.read_bytes(signature_key(reel_id)).decode("utf-8", errors="replace").strip()
-    return store.read_json(manifest_key(reel_id)), signature
+    try:
+        manifest = store.read_json(manifest_key(reel_id))
+        canonical_json(manifest)  # NaN and Infinity can be read, but never sent or signed
+        read_manifest(manifest)
+    except ValueError as exc:  # (BadManifest is one too)
+        raise DamagedRecord(DAMAGED) from exc
+    return manifest, signature
 
 
 def ensure_signed(store: Storage, reel_id: str) -> tuple[dict, str]:
