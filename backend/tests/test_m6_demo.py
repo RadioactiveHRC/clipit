@@ -55,6 +55,9 @@ def test_build_demo_makes_a_signed_reel_and_copies_that_check_out(client, store,
         assert video.status_code == 200
         answer = client.post("/api/check", files={"file": (f"{name}.mp4", video.content, "video/mp4")}).json()
         assert (name, answer["verdict"], answer["reel_id"]) == (name, expected, demo["reel_id"])
+        assert all(clip["status"] == "match" for clip in answer["clips"])  # never blame a real clip
+        added = [[pytest.approx(9.5, abs=0.1), pytest.approx(11.5, abs=0.1)]] if name == "added-play" else []
+        assert answer["unexplained"] == added
 
 
 def test_a_track_on_the_wrong_player_stops_the_build(client, store, perfect_yolo):

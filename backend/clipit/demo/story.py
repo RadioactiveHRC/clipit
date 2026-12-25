@@ -229,7 +229,8 @@ GAME = Story(
 )  # fmt: skip
 
 # A goal that never happened in GAME. samples.py puts it into a copy of the demo reel, the way somebody
-# might add a made-up play, so you can watch "Check a reel" point at it.
+# might add a made-up play, so you can watch "Check a reel" point at it. The scoreboard is no clue: its clock
+# fits between the first two clips, and the clip ends before the score would change.
 ADDED_PLAY = Story(
     seconds=4.0,
     actors={
@@ -240,6 +241,5 @@ ADDED_PLAY = Story(
     },
     ball=((0, YOU), (2.3, YOU), (2.9, 3110, 470), (4, 3110, 470)),
     cheers=((2.9, 1.0),),
-    score=((0.0, "1 - 0"), (2.9, "2 - 0")),
-    clock_start=13 * 60 + 5,
+    clock_start=11 * 60 + 45,
 )
