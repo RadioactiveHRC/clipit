@@ -23,6 +23,7 @@ from . import detect
 from .bytetrack import ByteTracker
 from .errors import FriendlyError
 from .jersey import torso_histogram
+from .media import frame_time
 from .storage import Storage
 from .tracking import Person, SampledFrame
 
@@ -95,9 +96,10 @@ def run_detection_pass(
                 height, width = frame.shape[:2]
                 people, balls = detector(frame)
                 ids = tracker.update([tuple(_box(p)) for p in people], [p["conf"] for p in people])
-                frames.append(_frame_record(frame, index / fps, people, balls, ids))
+                t = frame_time(cap)
+                frames.append(_frame_record(frame, t, people, balls, ids))
                 if progress:
-                    seen, length = round(index / fps), round(total / fps)
+                    seen, length = round(t), round(total / fps)
                     progress(min(index / total, 1.0), f"Finding players: {seen} of {length} seconds")
             index += 1
     finally:

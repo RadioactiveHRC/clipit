@@ -7,6 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+ROUNDING_SECONDS = 0.0001  # times are saved with 4 decimals, so `t` can be a hair before the frame it means
+
 
 def ffmpeg_exe() -> str:
     """Path to an ffmpeg program: the system one if installed, else the copy bundled with imageio-ffmpeg."""
@@ -58,32 +60,42 @@ def frame_index_at(t: float, fps: float) -> int:
     return max(0, math.floor(t * fps + 1e-6))
 
 
-def _seek_and_read(path: Path | str, t: float, by_frame_number: bool) -> np.ndarray | None:
-    cap = cv2.VideoCapture(str(path))
-    try:
-        if not cap.isOpened():
-            return None
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        if by_frame_number and fps > 0:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index_at(t, fps))
-        else:
-            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000.0)
+def frame_time(cap: cv2.VideoCapture) -> float:
+    """When the frame `cap` read last was taken, in seconds after the film's first picture.
+
+    This is the timestamp stored with the frame. Don't use "frame number / frames per second" instead:
+    phones record fewer frames when it gets dark, and on such a film that can be seconds off.
+    """
+    return cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+
+
+def _read_until(cap: cv2.VideoCapture, start: float, t: float) -> np.ndarray | None:
+    """Read forward from about `start` seconds and return the last frame taken at or before `t`."""
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index_at(start, cap.get(cv2.CAP_PROP_FPS)))
+    shown = None
+    while True:
         ok, frame = cap.read()
-        return frame if ok else None
-    finally:
-        cap.release()
+        if not ok or frame_time(cap) > t + ROUNDING_SECONDS:
+            return shown  # None if we already started too late
+        shown = frame
 
 
 def read_frame_at(path: Path | str, t: float) -> np.ndarray:
-    """The frame shown at `t` seconds, as a BGR image (OpenCV's color order). Raises ValueError."""
-    frame = _seek_and_read(path, t, by_frame_number=True)
-    if frame is None:
-        # Backup for files that don't count their frames well: seek by time instead. This can
-        # land one frame late (see frame_index_at), but a nearby frame beats no frame at all.
-        frame = _seek_and_read(path, t, by_frame_number=False)
-    if frame is None:
-        raise ValueError(f"Could not read a frame at {t:.2f} s.")
-    return frame
+    """The frame on screen at `t` seconds, as a BGR image (OpenCV's color order). Raises ValueError.
+
+    OpenCV can only jump to a frame NUMBER, which lands early or late when a film's frames aren't evenly
+    spaced. So we jump to a bit before `t` and read forward, watching the timestamps. If the jump landed
+    too late, we try again from further back.
+    """
+    cap = cv2.VideoCapture(str(path))
+    try:
+        for seconds_before in (0.5, 2, 8, 30, t):  # (the last one is the start of the film)
+            frame = _read_until(cap, max(0.0, t - seconds_before), t)
+            if frame is not None:
+                return frame
+    finally:
+        cap.release()
+    raise ValueError(f"Could not read a frame at {t:.2f} s.")
 
 
 def encode_jpeg(frame: np.ndarray, quality: int = 90) -> bytes:
