@@ -15,7 +15,7 @@ Two things follow from that:
 - **Judges read the public commit history.** Commit small and often, with messages that say what changed and why.
 - **The student has to explain every file to a judge.** Simple code that can be explained beats clever code.
 
-The `Status` list in `README.md` says which milestone is done. The next one is at the bottom of this file.
+The `Status` list in `README.md` says which milestone is done. What comes next is at the bottom of this file.
 
 ## Commands
 
@@ -56,7 +56,8 @@ Shared by all of them: `storage.py` (every file read and write), `jobs.py` (slow
 `errors.py`, `scratch.py`, `media.py`.
 
 The website (`frontend/src/`): pages in `app/`, everything on them in `components/`, API calls and types in
-`lib/api.ts` and `lib/verifyApi.ts`, pure math in `lib/*Math.ts`.
+`lib/api.ts`, `lib/verifyApi.ts` and `lib/demo.ts`, pure math in `lib/*Math.ts`. The check page and the home page
+share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 
 ## Rules that never bend
 
@@ -69,7 +70,8 @@ The website (`frontend/src/`): pages in `app/`, everything on them in `component
 4. **Errors are plain words.** Raise `FriendlyError` in a job or `HTTPException` in an endpoint. Never show a
    path, ffmpeg output or a traceback: job records are public.
 5. **A film id opens the whole game, so treat it like a password.** Reel ids are public. Nothing you can reach
-   with only a reel id (a reel, its verify page, a check) may reveal the film's id.
+   with only a reel id (a reel, its verify page, a check) may reveal the film's id. The one exception is the
+   drawn demo game: `demo_api.py` gives out its id on purpose, because nobody real is in it.
 6. **The signing key is made once.** If it is missing but signed reels exist, stop with a clear error. A new key
    would make every old reel look tampered with. Never print, log or return the private key.
 7. **Never sign the same reel twice, and never edit a signed manifest.**
@@ -149,10 +151,11 @@ The website (`frontend/src/`): pages in `app/`, everything on them in `component
 Ask the owner before you rewrite history, delete anything in `storage/`, add a dependency, or change what a verdict
 means.
 
-## Next: Milestone 6, demo mode and polish
+## Next
 
-- **Demo mode:** one processed game that is ready to click through, so a live demo never depends on an upload.
-  It has to be made by a script, because videos are never committed.
-- **Landing page:** the problem, how it works, and privacy notes. Verify pages are unlisted by default.
-- **Polish:** loading, progress and error states everywhere, and a verify page that works well on a phone.
-- **Stretch:** blur other players on public verify pages.
+All six milestones are built. What is left, in this order:
+
+1. **Try it on real game film.** The checker's numbers come from test games we built. Real footage (shaky phones,
+   crowds, two teams in similar colors) is the biggest unknown. Write down what goes wrong before changing numbers.
+2. **Stretch: blur other players** on public verify pages. The tracker already knows where everybody is. The
+   checker must keep comparing the unblurred frames, so blur only what the verify page shows.

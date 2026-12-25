@@ -23,7 +23,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 - [x] Milestone 3: player tracking
 - [x] Milestone 4: play detection + reel
 - [x] Milestone 5: signed verification
-- [ ] Milestone 6: demo mode + polish
+- [x] Milestone 6: demo mode + polish
 
 ## How it works
 
@@ -176,6 +176,33 @@ name on the title card), and measured both. All of them came from test games we 
 The 0.15 seconds are shared by the whole video. An earlier version gave every clip its own small allowance,
 and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
 of the same film was caught every time (more than 1,500 tries), except when the swap was 0.13 seconds away.
+
+### 5. The demo game
+
+A live demo shouldn't depend on an upload, and videos are never committed. So `make demo` **draws** one: a
+75-second soccer game made by code (`backend/clipit/demo/`).
+
+- `story.py` says where every player and the ball are at every moment, as plain numbers. `film.py` and
+  `figure.py` draw it and `sound.py` makes the crowd noise. Then the drawn film goes through the same functions as
+  a real upload: YOLO, tracking, play detection, reel, signature. No step is skipped for the demo.
+- Because we wrote the story, we know the right answer for every frame. The script compares the tracker with it
+  and stops if less than 95% is right. (On the current game it followed the right player in 743 of 750 sampled
+  frames, and lost them for the other 7 while somebody stood in front.)
+- It also makes three copies of the reel: one shrunk like a chat app would, one with a goal added that never
+  happened, and one with another name on the title card. The home page plays the second one and asks you to find
+  the added goal. "Ask ClipIt" runs the real check, the same one an upload gets.
+
+Making the demo also found a real bug: the added goal looked a bit like the clip after it, and the checker put
+the blame on that real clip. Now, when a clip seems to be in a video twice, the better match counts.
+
+## Privacy
+
+- **Verify pages are unlisted.** You need the link to find one, and search engines are told not to index them.
+- **The full game stays private.** A verify page shows only the seconds that are in the reel, and nothing on it
+  leads to the rest of the film. (The drawn demo game is the one exception, on purpose.)
+- **Checked videos are deleted** as soon as the check is done.
+- **No outside AI service.** YOLO runs on the computer that runs ClipIt, so films are never sent anywhere else.
+- **Other players are visible** in the clips. Blurring them on verify pages is an idea we haven't built yet.
 
 ## Project layout
 
