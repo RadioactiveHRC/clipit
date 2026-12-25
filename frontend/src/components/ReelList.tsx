@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { describeError, listReels, reelThumbUrl, type Reel, type ReelStatus } from "@/lib/api";
 import { formatClockTenths, formatMadeAt } from "@/lib/format";
+import { rememberFilm } from "@/lib/myReels";
 
 const STATUS_BADGE: Record<ReelStatus, { label: string; style: string }> = {
   rendering: { label: "Being made", style: "bg-amber-100 text-amber-900" },
@@ -25,7 +26,9 @@ export function ReelList({ videoId }: { videoId: string }) {
     let cancelled = false;
     listReels(videoId).then(
       (list) => {
-        if (!cancelled) setReels(list);
+        if (cancelled) return;
+        list.forEach((reel) => rememberFilm(reel.reel_id, videoId)); // for the reel page's way back here
+        setReels(list);
       },
       (err) => {
         if (!cancelled) setError(describeError(err));
@@ -54,7 +57,7 @@ export function ReelList({ videoId }: { videoId: string }) {
         {reels.map((reel) => (
           <li key={reel.reel_id}>
             <Link
-              href={`/reels/${encodeURIComponent(reel.reel_id)}?video=${encodeURIComponent(videoId)}`}
+              href={`/reels/${encodeURIComponent(reel.reel_id)}`}
               className="flex items-center gap-3 rounded-lg border border-slate-200 p-2 hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
             >
               {reel.status === "done" ? (

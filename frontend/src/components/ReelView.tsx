@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { describeError, getReel, isNotFound, isValidReelId, type Job, type PublicReel } from "@/lib/api";
+import { useFilmOf } from "@/lib/myReels";
 import { useReelPolling } from "@/lib/useReelPolling";
 import { JobProgress } from "@/components/JobProgress";
 import { ReelDone } from "@/components/ReelDone";
@@ -34,13 +35,14 @@ function renderingJob(reel: PublicReel): Job {
 
 type LoadError = { notFound: boolean; message: string };
 
-/** videoId: the game film the reel came from, when this page's link says (null otherwise). */
-export default function ReelView({ reelId, videoId }: { reelId: string; videoId: string | null }) {
+/** The page of one reel: its progress while it's being made, then the video and its verify link. */
+export default function ReelView({ reelId }: { reelId: string }) {
   // Check the id's shape before asking the server, so a mistyped link gets a clear answer.
   const validId = isValidReelId(reelId);
   const [reel, setReel] = useState<PublicReel | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const connectionError = useReelPolling(reel, setReel);
+  const videoId = useFilmOf(reelId); // only the owner's browser knows this
 
   useEffect(() => {
     if (!validId) return;

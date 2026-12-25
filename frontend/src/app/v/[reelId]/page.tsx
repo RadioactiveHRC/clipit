@@ -28,10 +28,10 @@ export default function VerifyPage({ params }: PageProps<"/v/[reelId]">) {
             Check a reel
           </Link>
         </nav>
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Is this highlight reel real?</h1>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Where does this reel come from?</h1>
         <p className="max-w-2xl text-slate-600">
-          ClipIt cut every clip in this reel from the full game film and signed a record of exactly where each one
-          came from. Watch each clip next to the original footage.
+          ClipIt keeps a signed record of where in the full game film each clip was cut from. Below you can see if
+          that record is intact, and watch every clip next to the original footage.
         </p>
       </header>
 

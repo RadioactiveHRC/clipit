@@ -16,7 +16,7 @@ export function SignatureBanner({ valid, keyFingerprint }: { valid: boolean; key
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-1 rounded-2xl border border-emerald-300 bg-emerald-50 p-5">
         <h2 id={headingId} className="text-2xl font-bold tracking-tight text-emerald-950">
-          <span aria-hidden="true" className="mr-1.5">✅</span>Signed by ClipIt
+          <span aria-hidden="true" className="mr-2">✅</span>Signed by ClipIt
         </h2>
         <p className="text-emerald-950">
           ClipIt signed this reel&apos;s record when it cut the clips, and nobody has changed it since.
@@ -30,11 +30,11 @@ export function SignatureBanner({ valid, keyFingerprint }: { valid: boolean; key
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1 rounded-2xl border border-red-300 bg-red-50 p-5">
       <h2 id={headingId} className="text-2xl font-bold tracking-tight text-red-900">
-        <span aria-hidden="true" className="mr-1.5">❌</span>Signature doesn&apos;t match
+        <span aria-hidden="true" className="mr-2">❌</span>Signature doesn&apos;t match
       </h2>
       <p className="text-red-900">
-        This reel&apos;s record was changed after ClipIt signed it. Don&apos;t trust the player details or clip times
-        below.
+        This isn&apos;t the record ClipIt signed for this reel: something in it was changed. Don&apos;t trust the
+        player details or clip times below.
       </p>
     </section>
   );

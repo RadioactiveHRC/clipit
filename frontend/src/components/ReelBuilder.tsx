@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createReel, describeError, getPlayer, isConflict, listReels, type Play } from "@/lib/api";
 import { formatClockTenths, formatLength } from "@/lib/format";
+import { rememberFilm } from "@/lib/myReels";
 import { checkPlayer, EMPTY_FORM, toForm, type PlayerErrors, type PlayerForm } from "@/lib/playerInfo";
 import { playLength, reelBlocker, TITLE_CARD_SECONDS, totalClipSeconds } from "@/lib/playsMath";
 import { fieldId, PlayerFields } from "@/components/PlayerFields";
@@ -84,8 +85,8 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
     setBusyReelId(null);
     try {
       const reel = await createReel(videoId, player, plays.map((play) => play.id), playsFoundAt);
-      // ?video= gives the reel page its "Back to your plays" link. Keep "Starting…" until it opens.
-      router.push(`/reels/${encodeURIComponent(reel.reel_id)}?video=${encodeURIComponent(videoId)}`);
+      rememberFilm(reel.reel_id, videoId); // gives the reel page its "Back to your plays" link
+      router.push(`/reels/${encodeURIComponent(reel.reel_id)}`); // keep "Starting…" until it opens
     } catch (err) {
       setSubmitting(false);
       if (!isConflict(err)) {
@@ -96,6 +97,7 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
       setSubmitError("A reel for this video is already being made. Wait for it to finish, then make another one.");
       try {
         const busy = (await listReels(videoId)).find((reel) => reel.status === "rendering");
+        if (busy) rememberFilm(busy.reel_id, videoId);
         setBusyReelId(busy?.reel_id ?? null);
       } catch {
         // The link is a bonus; the message above already explains what happened.
@@ -197,7 +199,7 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
               <p>{submitError}</p>
               {busyReelId && (
                 <Link
-                  href={`/reels/${encodeURIComponent(busyReelId)}?video=${encodeURIComponent(videoId)}`}
+                  href={`/reels/${encodeURIComponent(busyReelId)}`}
                   className="w-fit rounded font-semibold text-emerald-800 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
                 >
                   Watch that reel&apos;s progress

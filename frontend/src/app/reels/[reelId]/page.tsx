@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: "Your highlight reel — ClipIt Verified",
 };
 
-export default function ReelPage({ params, searchParams }: PageProps<"/reels/[reelId]">) {
+export default function ReelPage({ params }: PageProps<"/reels/[reelId]">) {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-5 py-10 sm:py-14">
       <header className="flex flex-col gap-3">
@@ -31,21 +31,16 @@ export default function ReelPage({ params, searchParams }: PageProps<"/reels/[re
       {/* The reel id comes from the URL, which isn't known at build time, so this part
           streams in after a skeleton instead of being prerendered. */}
       <Suspense fallback={<ReelSkeleton />}>
-        <ReelViewForThisPage params={params} searchParams={searchParams} />
+        <ReelViewForThisPage params={params} />
       </Suspense>
     </main>
   );
 }
 
-// Game film ids are 12 lowercase hex characters. Anything else in ?video= is ignored.
-const VIDEO_ID = /^[0-9a-f]{12}$/;
-
-// Read the ids from THIS page's own URL and hand them down. Why not useParams() in the component?
+// Read the id from THIS page's own URL and hand it down. Why not useParams() in the component?
 // Next keeps the last few pages alive but hidden, so you can come back to them instantly, and
 // useParams() always describes the page on screen. A hidden page would see the wrong id.
-// ?video= is the game film the reel was cut from. Only the owner's own links (from the plays page)
-// carry it, for "Back to your plays": the reel itself doesn't say, because that id opens the whole game.
-async function ReelViewForThisPage({ params, searchParams }: PageProps<"/reels/[reelId]">) {
-  const [{ reelId }, { video }] = await Promise.all([params, searchParams]);
-  return <ReelView reelId={reelId} videoId={typeof video === "string" && VIDEO_ID.test(video) ? video : null} />;
+async function ReelViewForThisPage({ params }: Pick<PageProps<"/reels/[reelId]">, "params">) {
+  const { reelId } = await params;
+  return <ReelView reelId={reelId} />;
 }

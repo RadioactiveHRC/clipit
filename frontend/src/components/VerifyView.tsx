@@ -7,6 +7,7 @@ import { playerTagline } from "@/lib/playerInfo";
 import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
 import { apiFileUrl, getVerifyInfo, type VerifyInfo } from "@/lib/verifyApi";
 import { ClipCompare } from "@/components/ClipCompare";
+import { SignedPlayer } from "@/components/SignedPlayer";
 import {
   CheckCopyCard,
   HowVerifyWorks,
@@ -87,8 +88,9 @@ function VerifyDetails({ info }: { info: VerifyInfo }) {
           <h2 id={athleteId} className="text-2xl font-bold tracking-tight text-slate-900">
             {manifest.player.name}
           </h2>
-          {tagline && <p className="text-slate-600">{tagline}</p>}
+          {!info.signature_valid && tagline && <p className="text-slate-600">{tagline}</p>}
         </div>
+        {info.signature_valid && <SignedPlayer player={manifest.player} />}
         <video
           ref={videoRef}
           src={reelUrl}

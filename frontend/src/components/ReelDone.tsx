@@ -10,7 +10,7 @@ import { primaryButton, secondaryButton } from "@/components/buttonStyles";
 
 /**
  * The finished reel: the video, a download, the verify link, and where every clip came from.
- * playsHref: the owner's plays page, when this page knows which game film the reel came from.
+ * playsHref: the owner's plays page, when this browser remembers which game film the reel came from.
  */
 export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: string | null }) {
   const videoRef = useRef<HTMLVideoElement>(null);

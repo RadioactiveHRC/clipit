@@ -74,12 +74,14 @@ export type VerifyInfo = {
 /**
  * What "Check a reel" decided (only the picture is compared, not the sound):
  * verified = every clip and the title card match, and nothing else is in the file,
- * partial = everything in the file checks out, but some of the reel's clips are missing or cut short,
+ * partial = everything in the file checks out, but clips are missing or cut short, or the title card is
+ *           too blurry to compare,
  * altered = a clip or the title card was changed, or the file has footage that isn't part of the reel,
- * not_found = none of the reel's clips are in the file.
+ * not_found = none of the reel's clips are in the file,
+ * unclear = we can't tell: the whole picture was changed, or the file fits several athletes' reels.
  */
-export type CheckVerdict = "verified" | "partial" | "altered" | "not_found";
-/** trimmed = what the file has of the clip matches, but the file's start or end cuts part of it off. */
+export type CheckVerdict = "verified" | "partial" | "altered" | "not_found" | "unclear";
+/** trimmed = what the file has of the clip matches, but its start or end was cut off. */
 export type CheckClipStatus = "match" | "trimmed" | "altered" | "missing";
 
 export type CheckClip = {
@@ -94,8 +96,13 @@ export type CheckClip = {
   altered_at: number[]; // times in YOUR file where the picture stops matching or was cut (at most 20)
 };
 
-/** Is the title card the one ClipIt drew for this athlete? cut = the file has no title card. */
-export type TitleCardCheck = { status: "match" | "changed" | "cut"; start: number | null; end: number | null };
+/** Is the title card the one ClipIt drew for this athlete? unclear = too blurry or cropped to compare,
+ *  cut = the file has no title card. */
+export type TitleCardCheck = {
+  status: "match" | "changed" | "unclear" | "cut";
+  start: number | null;
+  end: number | null;
+};
 
 export type CheckResult = {
   verdict: CheckVerdict;
@@ -108,7 +115,7 @@ export type CheckResult = {
   title_card: TitleCardCheck | null;
   clips: CheckClip[];
   unexplained: [number, number][]; // stretches of YOUR file that aren't part of the signed reel
-  summary: string;
+  summary: string; // the verdict in one or two plain sentences, ready to show
 };
 
 // ---- Links ----
