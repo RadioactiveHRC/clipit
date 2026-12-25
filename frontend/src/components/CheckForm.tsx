@@ -1,18 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ApiError, describeError, isAbortError, isNotFound } from "@/lib/api";
-import { CHECK_MAX_MB, checkFileProblem, checkReel, reelIdFromText, type CheckResult } from "@/lib/verifyApi";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { fetchSample, type Demo, type SampleName } from "@/lib/demo";
+import { useReelCheck } from "@/lib/useReelCheck";
+import { CHECK_MAX_MB, checkFileProblem, reelIdFromText } from "@/lib/verifyApi";
+import { CheckProgress } from "@/components/CheckProgress";
 import { CheckResults } from "@/components/CheckResults";
+import { SampleCopies } from "@/components/SampleCopies";
 import { primaryButton, secondaryButton } from "@/components/buttonStyles";
-
-// One value says what the form is doing, so we can never show two states at once.
-type Phase =
-  | { kind: "idle" }
-  | { kind: "uploading"; percent: number }
-  | { kind: "checking" } // the file is sent; the server is comparing frames
-  | { kind: "done"; result: CheckResult }
-  | { kind: "error"; message: string };
 
 const MB = 1024 * 1024;
 
@@ -42,11 +37,8 @@ export default function CheckForm({ initialReel }: { initialReel: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [reelError, setReelError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [dragging, setDragging] = useState(false);
-  const control = useRef<AbortController | null>(null);
-  const resultHeading = useRef<HTMLHeadingElement>(null);
-  const newResult = useRef(false); // true right after a check finishes, until we've shown the verdict
+  const { phase, busy, headingRef, check, cancel, reset } = useReelCheck();
   const fileInput = useRef<HTMLInputElement>(null);
   const reelInput = useRef<HTMLInputElement>(null);
   const reelFieldId = useId();
@@ -54,39 +46,31 @@ export default function CheckForm({ initialReel }: { initialReel: string }) {
   const reelHelpId = useId();
   const reelErrorId = useId();
 
-  const busy = phase.kind === "uploading" || phase.kind === "checking";
-
-  // If the user leaves this page mid-upload, stop sending the file.
-  useEffect(() => () => control.current?.abort(), []);
-
-  // Move keyboard and screen-reader focus to a NEW verdict and scroll it to the top. Only once:
-  // when Next shows this page again after you went Back, effects run again, and we shouldn't jump.
-  useEffect(() => {
-    const heading = resultHeading.current;
-    if (phase.kind !== "done" || !newResult.current || !heading) return;
-    newResult.current = false;
-    heading.focus({ preventScroll: true });
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    heading.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-  }, [phase.kind]);
-
   function pickFile(picked: File) {
     if (busy) return;
     setFile(picked);
     setFileError(checkFileProblem(picked));
-    if (phase.kind === "done" || phase.kind === "error") setPhase({ kind: "idle" }); // old results no longer apply
+    if (phase.kind === "done" || phase.kind === "error") reset(); // old results no longer apply
   }
 
   function startOver() {
     setFile(null);
     setFileError(null);
-    setPhase({ kind: "idle" });
+    reset();
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function checkSample(demo: Demo, name: SampleName) {
+    if (busy) return;
+    setFile(null);
+    setFileError(null);
+    setReelError(null);
+    void check((signal) => fetchSample(name, signal), demo.reel_id);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    setPhase({ kind: "idle" }); // the last result is about to be out of date
+    reset(); // the last result is about to be out of date
 
     // When something needs fixing, say what and put the cursor right there.
     const fileProblem = file ? checkFileProblem(file) : "Choose the video you want to check first.";
@@ -103,33 +87,7 @@ export default function CheckForm({ initialReel }: { initialReel: string }) {
       return;
     }
 
-    const upload = new AbortController();
-    control.current = upload;
-    setPhase({ kind: "uploading", percent: 0 });
-    try {
-      const result = await checkReel(
-        file,
-        reelId,
-        (percent) => setPhase(percent >= 100 ? { kind: "checking" } : { kind: "uploading", percent }),
-        upload.signal,
-      );
-      newResult.current = true;
-      setPhase({ kind: "done", result });
-    } catch (err) {
-      if (isAbortError(err)) {
-        setPhase({ kind: "idle" });
-        return;
-      }
-      const message =
-        reelId && isNotFound(err)
-          ? `We couldn't find reel ${reelId}. Check the link, or leave that box empty and we'll work out which reel it is.`
-          : err instanceof ApiError && err.status === 413
-            ? `That file is too big. The limit is ${CHECK_MAX_MB} MB.`
-            : describeError(err);
-      setPhase({ kind: "error", message });
-    } finally {
-      control.current = null;
-    }
+    void check(file, reelId);
   }
 
   return (
@@ -241,7 +199,7 @@ export default function CheckForm({ initialReel }: { initialReel: string }) {
             Check this video
           </button>
           {phase.kind === "uploading" && (
-            <button type="button" className={secondaryButton} onClick={() => control.current?.abort()}>
+            <button type="button" className={secondaryButton} onClick={cancel}>
               Cancel
             </button>
           )}
@@ -252,50 +210,16 @@ export default function CheckForm({ initialReel }: { initialReel: string }) {
         </div>
       </form>
 
+      <SampleCopies busy={busy} onCheck={checkSample} />
+
       {phase.kind === "done" && (
         <div className="flex flex-col gap-4">
-          <CheckResults result={phase.result} headingRef={resultHeading} />
+          <CheckResults result={phase.result} headingRef={headingRef} />
           <button type="button" className={`${secondaryButton} w-fit`} onClick={startOver}>
             Check another video
           </button>
         </div>
       )}
-    </div>
-  );
-}
-
-/** The progress bar while uploading and checking, or the error if it failed. */
-function CheckProgress({ phase }: { phase: Phase }) {
-  if (phase.kind === "error") {
-    return (
-      <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-        {phase.message}
-      </p>
-    );
-  }
-  if (phase.kind !== "uploading" && phase.kind !== "checking") return null;
-
-  const percent = phase.kind === "uploading" ? phase.percent : 100;
-  return (
-    <div className="flex flex-col gap-2">
-      <div
-        role="progressbar"
-        aria-label="Upload progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        className="h-3 overflow-hidden rounded-full bg-slate-100"
-      >
-        <div
-          className={`h-full rounded-full bg-emerald-500 transition-[width] ${phase.kind === "checking" ? "animate-pulse" : ""}`}
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <p className="text-sm text-slate-700">
-        {phase.kind === "uploading"
-          ? `Uploading… ${percent}%`
-          : "Checking… fingerprinting every frame and comparing it with the signed record"}
-      </p>
     </div>
   );
 }
