@@ -156,12 +156,26 @@ flowchart LR
   - "✅ Clip 2 matches the full game at 3:41–3:49"
   - "❌ Clip 3: edited or changed at 0:17"
   - "❌ 0:09–0:11 of your file isn't part of the signed reel"
-  - "❔ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt
+  - "⚠️ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt
     doesn't call a video altered when bad quality could be the reason.
 
   It never asks "does this frame look like *some* moment of the game?". A fixed camera makes moments a
   second apart look almost the same, so that question is too easy to pass. It only asks "does this frame
   look like the moment the signed manifest says it is?".
+
+**How the limits were chosen.** We made about 380 copies of signed reels, honest ones (re-encoded, shrunk,
+other frame rates, black bars, trimmed) and forged ones (footage put in, clips swapped, mirrored, another
+name on the title card), and measured both. All of them came from test games we built ourselves.
+
+| Rule | Honest copies | Forged copies |
+| --- | --- | --- |
+| Two pictures are the same if at most **8 of 64** phash bits differ | 0 to 4 bits, up to 10 on a few frames when the colors were converted badly | another video: 18 or more. Mirrored: 16 or more |
+| Up to **0.15 s** of wrong frames in any 2 seconds is forgiven as a glitch | at most 0.13 s | the shortest insert we tried that shows anything: 0.27 s |
+| The title card is the same if no square of its 64 x 64 picture is more than **40** (of 255) off | 0 to 32 | another name: 65 or more |
+
+The 0.15 seconds are shared by the whole video. An earlier version gave every clip its own small allowance,
+and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
+of the same film was caught every time (more than 1,500 tries), except when the swap was 0.13 seconds away.
 
 ## Project layout
 
@@ -206,6 +220,20 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **The ball is often missed.** YOLO looks at a 640 px copy of each frame, where a ball across the court
   is only a few pixels wide. So "ball nearby" mostly lights up for close-up moments; finding plays leans on
   your speed and the crowd's noise.
+
+- **Verification compares a clip with the film somebody uploaded.** It can't know whether that film itself was
+  edited before the upload. A film from the school's official stream or Hudl is the strongest start, and
+  anyone who has that film can compare its SHA-256 with the one on the verify page.
+- **The sound isn't checked**, only the picture.
+- **Very short or very small changes can pass:** a flash of 0.15 seconds or less, or a second or so of a clip
+  swapped for nearly the same moment of the same film (with a camera that doesn't move, we could swap 1 second
+  for footage 1 second away in about 6 of 10 tries, and for footage 5 seconds away in none).
+- **One changed digit on the title card is too small to see** at the size ClipIt compares. That's why the
+  signed name, number, position and class are shown next to every result: compare them with the card.
+- **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a
+  logo or colored bars added. ClipIt then says "not found" or "we can't tell", and you should ask for the
+  original file. Long fades and slow motion count as edits, because they are.
+- The checker's numbers come from test games we built. We haven't measured it on many real game films yet.
 
 ## AI use
 
