@@ -158,8 +158,8 @@ def test_detection_pass_saves_everyone_once(client, store, game, fake_yolo):
     assert fake_yolo.calls == 120
 
 
-def test_track_follows_the_right_player(tracked):
-    _, track = tracked
+def test_track_follows_the_right_player(client, tracked):
+    video_id, track = tracked
     points = track["points"]
     assert (track["sample_fps"], track["width"], track["height"]) == (10, 640, 360)
     assert track["anchors"] == [{"t": PICK_T, "box": list(you_at(PICK_T))}]
@@ -180,21 +180,25 @@ def test_track_follows_the_right_player(tracked):
     segments = track["summary"]["lost_segments"]
     assert [HIDDEN[0], HIDDEN[1] - 0.1] in [pytest.approx(s) for s in segments]
 
-    # The camera cut: found again within a second, then followed to the end.
-    found_again = next(p["t"] for p in points if p["t"] >= CUT_AT and p["source"] == "reacquired")
-    assert found_again < CUT_AT + 1.0
-    assert all(p["box"] is not None for p in points if p["t"] >= found_again)
+    # The camera cut: everybody jumps two body widths, and a teammate wears the same red. Nothing can
+    # tell the two apart now, so we leave a gap. (On real film, guessing here was wrong every time.)
+    assert all(p["source"] == "lost" for p in points if p["t"] >= CUT_AT)
 
     summary = track["summary"]
     assert summary["coverage"] == pytest.approx(sum(p["box"] is not None for p in points) / 120, abs=1e-4)
-    assert summary["coverage"] > 0.75
-    # Found again 3 times: after crossing paths, after being hidden, after the camera cut.
+    assert summary["coverage"] > 0.6
+    # Found again twice: after crossing paths and after being hidden.
     starts = [
         p
         for n, p in enumerate(points)
         if p["source"] == "reacquired" and points[n - 1]["source"] != "reacquired"
     ]
-    assert summary["reacquisitions"] == len(starts) == 3
+    assert summary["reacquisitions"] == len(starts) == 2
+
+    # One tap after the cut closes the gap: forward to the end and back to the cut.
+    tap = {"t": 10.5, "person_id": person_id(client, video_id, 10.5, you_at(10.5))}
+    fixed = client.post(f"/api/videos/{video_id}/anchors", json=tap).json()
+    assert all(iou(p["box"], you_at(p["t"])) > 0.9 for p in fixed["points"] if p["t"] >= CUT_AT)
 
 
 def test_job_reports_progress_until_done(client, store, game, monkeypatch):

@@ -49,7 +49,7 @@ def _box(d: dict) -> list[float]:
     return [d["x1"], d["y1"], d["x2"], d["y2"]]
 
 
-def _frame_record(frame: np.ndarray, t: float, people: list[dict], balls: list[dict], ids: list) -> dict:
+def _frame_record(t: float, people: list[dict], balls: list[dict], jerseys: list, ids: list) -> dict:
     return {
         "t": round(t, 4),
         "people": [
@@ -57,9 +57,9 @@ def _frame_record(frame: np.ndarray, t: float, people: list[dict], balls: list[d
                 "box": _box(p),
                 "conf": round(p["conf"], 3),
                 "track_id": track_id,
-                "hist": [round(x, 3) for x in torso_histogram(frame, tuple(_box(p)))],
+                "hist": [round(x, 3) for x in colors],
             }
-            for p, track_id in zip(people, ids, strict=True)
+            for p, colors, track_id in zip(people, jerseys, ids, strict=True)
         ],
         "balls": [{"box": _box(b), "conf": round(b["conf"], 3)} for b in balls],
     }
@@ -95,9 +95,11 @@ def run_detection_pass(
                     break
                 height, width = frame.shape[:2]
                 people, balls = detector(frame)
-                ids = tracker.update([tuple(_box(p)) for p in people], [p["conf"] for p in people])
+                boxes = [tuple(_box(p)) for p in people]
+                jerseys = [torso_histogram(frame, box) for box in boxes]
+                ids = tracker.update(boxes, [p["conf"] for p in people], jerseys)
                 t = frame_time(cap)
-                frames.append(_frame_record(frame, t, people, balls, ids))
+                frames.append(_frame_record(t, people, balls, jerseys, ids))
                 if progress:
                     seen, length = round(t), round(total / fps)
                     progress(min(index / total, 1.0), f"Finding players: {seen} of {length} seconds")

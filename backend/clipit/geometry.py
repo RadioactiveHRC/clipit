@@ -34,3 +34,8 @@ def nearest_frame_index(times: list[float], t: float) -> int:
     if i == len(times):
         return len(times) - 1
     return i if times[i] - t < t - times[i - 1] else i - 1
+
+
+def blend(old: list[float], new: list[float], rate: float) -> list[float]:
+    """Move `old` a little toward `new` (rate 0.1 = 10% of the way). For things we learn slowly."""
+    return [(1 - rate) * a + rate * b for a, b in zip(old, new, strict=True)]

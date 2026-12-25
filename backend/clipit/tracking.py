@@ -12,16 +12,19 @@ How following works, in plain words:
 3. If the id disappears (hidden behind someone, out of the picture, a camera cut), the athlete is
    LOST. Every frame we look around where we last saw them for someone with the same jersey colors,
    in a circle that grows the longer they are gone. Finding them is a "re-acquisition".
+4. Teammates wear the same jersey, so once we have seen a LOOKALIKE next to the athlete, colors can't
+   prove who somebody is. Then we only believe a match right where the athlete should be, right after
+   losing them. Otherwise they stay lost: a gap the athlete can see and fix beats a wrong player.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 # Box helpers and jersey colors live in their own small files. torso_histogram isn't used here, but
 # importing it lets everything about tracking one player be found in this one module.
-from .geometry import Box, center, iou, nearest_frame_index
+from .geometry import Box, blend, center, iou, nearest_frame_index
 from .jersey import color_similarity
 from .jersey import torso_histogram as torso_histogram
 from .track_repair import repair_before_fix
@@ -78,8 +81,12 @@ CONFIDENT_SIMILARITY = 0.7  # ...the jersey clearly matches...
 CONFIDENT_MAX_OVERLAP = 0.1  # ...and nobody else's box overlaps (their colors would mix in)
 HIST_LEARNING_RATE = 0.1  # how fast the remembered jersey colors adapt (slow on purpose)
 SIZE_LEARNING_RATE = 0.3  # how fast the remembered size adapts (a bit faster: people run at the camera)
-NEIGHBOUR_BOX_WIDTHS = 3.0  # people this close in a confident frame are definitely someone else...
-NEIGHBOUR_MEMORY_SECONDS = 1.0  # ...for about a second (after that they may have swapped places)
+# With lookalikes around, a match must be this close to where the athlete should be, this soon. Measured on
+# a real soccer and a real basketball game: matches within 1 box width were right 3 times out of 4, from 1
+# to 2 widths 4 times out of 10, further away never (0 of 24).
+LOOKALIKE_REACH_BOX_WIDTHS = 1.0
+LOOKALIKE_LOST_SECONDS = 1.0
+SAME_PERSON_MIN_IOU = 0.5  # two boxes that overlap this much are one person that YOLO boxed twice
 MAX_PROJECT_SECONDS = 1.0  # when lost, guess they kept running for at most this long
 BLINK_SECONDS = 0.4  # the same tracker id back within this time: YOLO blinked, the athlete wasn't lost
 
@@ -154,8 +161,7 @@ class _Follower:
     lost: bool = False
     whole_view: bool = True  # was the last box a whole person (not cut off or half hidden)?
     velocity: tuple[float, float] = (0.0, 0.0)  # pixels per second, in the direction we walk
-    neighbours: frozenset[int] = frozenset()  # tracker ids of people seen right next to them...
-    neighbours_t: float = 0.0  # ...at this moment
+    lookalikes: set[int] = field(default_factory=set)  # see _note_lookalikes()
 
 
 def _size(box: Box) -> tuple[float, float]:
@@ -176,22 +182,22 @@ def _start_at(frame: SampledFrame, anchor: Anchor) -> tuple[TrackPoint, _Followe
     best = max(frame.people, key=lambda p: iou(p.box, anchor.box), default=None)
     if best is not None and iou(best.box, anchor.box) >= ANCHOR_MIN_IOU:
         follower = _Follower(best.box, best.hist, best.track_id, frame.t, _size(best.box))
-        follower.neighbours, follower.neighbours_t = _neighbour_ids(frame, best), frame.t
+        _note_lookalikes(follower, frame, best)
         return TrackPoint(frame.t, best.box, best.conf, best.track_id, "anchor"), follower
     # A "manual point": nobody was detected there, so we start from the athlete's own box.
     follower = _Follower(anchor.box, None, None, frame.t, _size(anchor.box))
     return TrackPoint(frame.t, anchor.box, 1.0, None, "anchor"), follower
 
 
-def _neighbour_ids(frame: SampledFrame, athlete: Person) -> frozenset[int]:
-    """Tracker ids of people standing near the athlete. They are someone else, at least right now."""
-    reach = NEIGHBOUR_BOX_WIDTHS * max(athlete.box[2] - athlete.box[0], 1.0)
-    ax, ay = center(athlete.box)
-    return frozenset(
-        p.track_id
-        for p in frame.people
-        if p is not athlete and p.track_id is not None and math.dist(center(p.box), (ax, ay)) <= reach
-    )
+def _note_lookalikes(follower: _Follower, frame: SampledFrame, athlete: Person) -> None:
+    """Remember who else wears the athlete's colors. They are on screen together, so they are NOT them."""
+    for person in frame.people:
+        boxed_twice = iou(person.box, athlete.box) >= SAME_PERSON_MIN_IOU
+        if person.track_id is None or boxed_twice or follower.hist is None:
+            continue
+        if color_similarity(follower.hist, person.hist) >= MIN_COLOR_SIMILARITY:
+            follower.lookalikes.add(person.track_id)
+    follower.lookalikes.discard(athlete.track_id)
 
 
 def _search_box(follower: _Follower, seconds_lost: float) -> Box:
@@ -238,7 +244,7 @@ def _better_jersey_nearby(
     if similarity >= MIN_COLOR_SIMILARITY:
         return None  # a good match: trust the tracker
     others = [p for p in frame.people if p is not person]
-    better = reacquire(_search_box(follower, seconds), follower.hist, others, seconds)
+    better = reacquire(_search_box(follower, seconds), follower.hist, others, seconds, follower.lookalikes)
     if better is not None and color_similarity(follower.hist, better.hist) >= similarity + SWAP_MARGIN:
         return better
     return None
@@ -246,20 +252,13 @@ def _better_jersey_nearby(
 
 def _search(follower: _Follower, frame: SampledFrame, seconds_lost: float) -> Person | None:
     """Look for the lost athlete by jersey colors around where they were probably heading."""
-    box = _search_box(follower, seconds_lost)
-    recent = abs(frame.t - follower.neighbours_t) <= NEIGHBOUR_MEMORY_SECONDS
-    if not (recent and follower.neighbours):
-        return reacquire(box, follower.hist, frame.people, seconds_lost)
-    # Prefer people who were NOT just standing next to the athlete: when the athlete disappears
-    # behind a teammate, that teammate is right where we look. For about a second, someone who
-    # stood next to them only wins with a near-identical jersey.
-    found = reacquire(box, follower.hist, frame.people, seconds_lost, set(follower.neighbours))
-    if found is None:
-        found = reacquire(box, follower.hist, frame.people, seconds_lost)
-        if found is not None and follower.hist is not None:
-            if color_similarity(follower.hist, found.hist) < STRICT_COLOR_SIMILARITY:
-                found = None
-    return found
+    box, people = _search_box(follower, seconds_lost), frame.people
+    if follower.lookalikes or follower.hist is None:  # colors can't prove who it is: be strict
+        if seconds_lost > LOOKALIKE_LOST_SECONDS + 1e-6:
+            return None
+        reach = LOOKALIKE_REACH_BOX_WIDTHS * _usual_width(follower)
+        people = [p for p in people if math.dist(center(p.box), center(box)) <= reach]
+    return reacquire(box, follower.hist, people, seconds_lost, follower.lookalikes)
 
 
 def _is_confident(follower: _Follower, frame: SampledFrame, person: Person) -> bool:
@@ -269,11 +268,6 @@ def _is_confident(follower: _Follower, frame: SampledFrame, person: Person) -> b
     if follower.hist is not None and color_similarity(follower.hist, person.hist) < CONFIDENT_SIMILARITY:
         return False
     return all(iou(person.box, p.box) < CONFIDENT_MAX_OVERLAP for p in frame.people if p is not person)
-
-
-def _blend(old: list[float], new: list[float], rate: float) -> list[float]:
-    """Move `old` a little toward `new` (rate 0.1 = 10% of the way)."""
-    return [(1 - rate) * a + rate * b for a, b in zip(old, new, strict=True)]
 
 
 def _remember(follower: _Follower, frame: SampledFrame, person: Person) -> None:
@@ -294,13 +288,13 @@ def _remember(follower: _Follower, frame: SampledFrame, person: Person) -> None:
     elif confident:
         # Blend in 10% of today's colors, so slow lighting changes are fine but a wrong person
         # can't take over the remembered jersey in a single frame.
-        blended = _blend(follower.hist, person.hist, HIST_LEARNING_RATE)
+        blended = blend(follower.hist, person.hist, HIST_LEARNING_RATE)
         total = sum(blended)
         follower.hist = [x / total for x in blended] if total > 0 else follower.hist
     if confident:
         # The size is learned slowly too, so a few half-hidden frames can't shrink it.
-        follower.size = tuple(_blend(list(follower.size), [width, height], SIZE_LEARNING_RATE))
-        follower.neighbours, follower.neighbours_t = _neighbour_ids(frame, person), frame.t
+        follower.size = tuple(blend(list(follower.size), [width, height], SIZE_LEARNING_RATE))
+    _note_lookalikes(follower, frame, person)
     follower.box, follower.track_id = person.box, person.track_id
     follower.last_seen_t, follower.lost = frame.t, False
 
