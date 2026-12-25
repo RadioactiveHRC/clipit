@@ -24,6 +24,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 - [x] Milestone 4: play detection + reel
 - [x] Milestone 5: signed verification
 - [x] Milestone 6: demo mode + polish
+- [x] Tested on real game film, and fixed what broke
 
 ## How it works
 
@@ -47,7 +48,7 @@ flowchart LR
     A --> T["Tracker gives each person<br/>an id that stays the same<br/>frame to frame"]
     T --> D[("detections.json.gz<br/>every box, id and<br/>jersey colors")]
     P["Your pick + your fixes<br/>(anchors)"] --> B
-    D --> B["Stage B, instant<br/>follow your id;<br/>if it vanishes, find you again<br/>by jersey color near<br/>where you were"]
+    D --> B["Stage B, instant<br/>follow your id;<br/>if it vanishes, find you again<br/>by jersey color near<br/>where you were,<br/>or leave a gap"]
     B --> K[("track.json<br/>time, box, confidence<br/>for every sampled frame")]
 ```
 
@@ -57,10 +58,18 @@ flowchart LR
   [ByteTrack](https://arxiv.org/abs/2110.06864)-style tracker (`backend/clipit/bytetrack.py`) gives each
   person an id that stays the same from frame to frame. For every person it also saves a **jersey color
   fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
+  An id doesn't move to somebody in clearly different colors, even when two players run through each other.
 - **Stage B (milliseconds).** Starting from the player you picked, ClipIt follows your id forward and
   backward. When your id disappears (someone ran in front of you, or you left the frame) it looks for a
   person **near where you were last seen** whose **jersey colors match**. The search circle grows the
   longer you're gone, and after 3 seconds it only accepts a near-perfect color match.
+- **Teammates.** Colors say which *team* somebody is on, not who they are. So ClipIt remembers every
+  **lookalike**: somebody in your colors who was on screen at the same time as you, and so can't be you. Once
+  there is one, it only picks you up again right where you should be (within one body width) and right after
+  losing you (within a second). Otherwise it leaves a **gap**. You can see and fix a gap; a box on your
+  teammate would quietly end up in your reel.
+- **Filling gaps.** One button walks you from gap to gap: tap yourself, or say "I'm not here". While you keep
+  skipping, the steps grow, so a long warm-up takes a few taps.
 - **Fixing it.** If the box ever jumps to someone else, pause there and tap yourself. That adds an
   "anchor", and Stage B re-runs from it in milliseconds, with no new AI pass.
 - **Late taps still work.** People notice a wrong box a second or two *after* it jumped. So from each fix
@@ -72,8 +81,8 @@ flowchart LR
     (only frames where you had been lost get filled in).
   - It reaches back at most 5 seconds, and only as far as the backward walk keeps seeing you. A join
     between two different people is marked "found again", so it's never counted as a sprint.
-  - On the test game, a tap 1.6 s late repaired all 16 wrong frames. In 120 simulated crowded games
-    with late taps it fixed 857 frames and made 0 correct frames wrong.
+  - On real film (below), 403 pretend late taps put the box back on the right player at 361 of the moments
+    we checked and on a wrong one at 18, where there had been a gap. No box that was right became wrong.
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -234,16 +243,54 @@ Run every check before committing:
 make check   # ruff + eslint, pytest, next build
 ```
 
+## Tested on real film
+
+A drawn game is easy to follow. So we ran ClipIt on two real ones: 10 minutes of a
+[school basketball game](https://commons.wikimedia.org/wiki/File:Boys_Varsity_Basketball_v._Harwood_-_January_22,_2026.webm)
+(1080p, a camera that pans and zooms, a crowd behind the court) and 56 seconds of a
+[soccer match](https://commons.wikimedia.org/wiki/File:Kuna-Zona_175456.webm). Claude Code marked where 5 players
+were in each (2 minutes of the basketball, all of the soccer), twice and separately. The two passes disagreed on
+12 of 1,150 answers, which were looked at again. Then we compared ClipIt with those answers.
+
+**What went wrong.** On the basketball game, the box was on the *wrong player* 61% of the time after one tap. YOLO
+missed the small players, and after losing somebody ClipIt picked the nearest person in the same jersey.
+
+| At the moments we checked | Basketball: before | after | Soccer: before | after |
+| --- | --- | --- | --- | --- |
+| Players YOLO finds | 77% | **92%** | 93% | **97%** |
+| One tap: box on the wrong person | 61% | **3%** | 35% | **1%** |
+| One tap: box on you | 14% | 5% | 38% | 16% |
+| Gaps filled: box on you | | **53%** | | **60%** |
+| Gaps filled: box on the wrong person | | 11% | | 7% |
+| Taps (and skips) for each minute of film | | 6.6 (3.9) | | 4.3 (3.9) |
+| Plays that really show you | | 24 of 32 | | 16 of 17 |
+
+(The rest are gaps, or moments when the player wasn't in the picture.) One tap now covers *less* of the game than
+before, on purpose: most of what it used to cover was somebody else.
+
+- **Phone films can slow down in the dark**, for example from 30 to 15 pictures a second. ClipIt used to work out the
+  time from the picture's number, and on a film like that it was up to 6.6 seconds off. Now it reads each picture's
+  own time and is right to the frame.
+- **The checker** passed all 28 honest copies of reels cut from these films, and caught 48 of 50 forged ones. The two
+  it missed had 1 second swapped for the same game half a second or a second later (see the limits below).
+- **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
+
+The films aren't in this repo. Basketball: Hardwick Community Television, CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0.
+Both are from Wikimedia Commons.
+
 ## Honest limits
 
 In one sentence: tracking can lose players in crowds; verification proves a clip matches the uploaded source
 film, and is strongest when the source is an official school stream/Hudl upload.
 
-- **Tracking can lose you in crowds.** Two players in the **same jersey** who cross paths look identical
-  to a color fingerprint, so the box can jump to your teammate. That's why the fix button exists: one tap
-  and it's right from that moment on, and back to where the box jumped if that was in the last 5 seconds.
-- A player who leaves the frame is found again only when they come back looking similar (same jersey,
-  roughly the same size). Big lighting changes (sun to shade) can delay that.
+- **Tracking loses you in crowds, and a real game needs a lot of taps.** On the basketball film it took about
+  7 taps and 4 skips for each minute, and even then about 1 box in 6 was on somebody else. Fill the gaps around
+  your best moments, not the whole game, and watch each play before you keep it.
+- Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to
+  your teammate, one tap makes it right from that moment on, and back to where it jumped if that was in the last
+  5 seconds.
+- A player who leaves the picture for more than a second usually needs a tap when they come back, unless nobody
+  else wears their colors. Then ClipIt finds them by jersey, which big lighting changes (sun to shade) can delay.
 - Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.
 - **Play detection is a smart guess, not a judge of skill.** It finds moments where you moved fast, the
   ball was near you, or the crowd reacted. A great defensive read while standing still won't score high,
@@ -266,7 +313,7 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a
   logo or colored bars added. ClipIt then says "not found" or "we can't tell", and you should ask for the
   original file. Long fades and slow motion count as edits, because they are.
-- The checker's numbers come from test games we built. We haven't measured it on many real game films yet.
+- The checker's limits come from test games we built, and held up on two real films. Two isn't many.
 
 ## AI use
 

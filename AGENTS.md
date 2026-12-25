@@ -101,6 +101,10 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 - Only one background job runs at a time, on purpose: YOLO already uses every core. A job must call
   `report(progress, message)` often, because that is also where it notices the server is stopping.
 - Every part of a reel must be encoded with the same settings, or ffmpeg's `concat` breaks playback.
+- **Jersey color tells the team, not the player.** Don't make `tracking.py` guess more often to raise "Found you in
+  N%": on real film those guesses were teammates. A gap is an honest answer, a wrong box isn't.
+- The drawn demo and the synthetic tests are much easier than a real game. Before you change a number in `detect.py`,
+  `bytetrack.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real film").
 
 ## Website: things that will bite you
 
@@ -155,7 +159,7 @@ means.
 
 All six milestones are built. What is left, in this order:
 
-1. **Try it on real game film.** The checker's numbers come from test games we built. Real footage (shaky phones,
-   crowds, two teams in similar colors) is the biggest unknown. Write down what goes wrong before changing numbers.
-2. **Stretch: blur other players** on public verify pages. The tracker already knows where everybody is. The
+1. **Stretch: blur other players** on public verify pages. The tracker already knows where everybody is. The
    checker must keep comparing the unblurred frames, so blur only what the verify page shows.
+2. **More real film.** Two films were measured (README, "Tested on real film"). Still untested: a shaky hand-held
+   phone, two teams in similar colors, a whole game. Write down what goes wrong before changing numbers.
