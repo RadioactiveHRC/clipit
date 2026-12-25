@@ -106,13 +106,13 @@ def test_detect_people_and_balls_runs_yolo_once_and_splits_the_classes(monkeypat
 
     def fake_predict(image):
         seen.append(image.shape)
-        # [x1, y1, x2, y2, conf, class] in the 640 px wide copy: two people, a ball, a weak person.
+        # [x1, y1, x2, y2, conf, class] in the 960 px wide copy: two people, a ball, a weak person.
         return np.array([[300, 40, 340, 200, 0.8, 0], [10, 20, 60, 180, 0.9, 0],
                          [100, 150, 108, 158, 0.2, 32], [5, 5, 9, 9, 0.2, 0]])  # fmt: skip
 
     monkeypatch.setattr(detect, "_predict_people_and_balls", fake_predict)
-    people, balls = detect.detect_people_and_balls(np.zeros((720, 1280, 3), np.uint8))
-    assert seen == [(360, 640, 3)]
+    people, balls = detect.detect_people_and_balls(np.zeros((1080, 1920, 3), np.uint8))
+    assert seen == [(540, 960, 3)]
     assert [(p["x1"], p["conf"]) for p in people] == [(20.0, 0.9), (600.0, 0.8)]  # weak person dropped
     assert balls == [{"id": 0, "x1": 200.0, "y1": 300.0, "x2": 216.0, "y2": 316.0, "conf": 0.2}]
 

@@ -133,18 +133,35 @@ def test_detect_people_scales_boxes_back_to_original_pixels(monkeypatch):
 
     def fake_predict(image):
         seen.append(image.shape)
-        # Rows of [x1, y1, x2, y2, conf] in the 640 px wide copy. The last one is too unsure to keep.
+        # Rows of [x1, y1, x2, y2, conf] in the 960 px wide copy. The last one is too unsure to keep.
         return np.array([[300, 40, 340, 200, 0.80], [10, 20, 60, 180, 0.90], [5, 5, 9, 9, 0.10]])
 
     monkeypatch.setattr(detect, "_predict", fake_predict)
-    boxes = detect.detect_people(np.zeros((720, 1280, 3), np.uint8))
+    boxes = detect.detect_people(np.zeros((1080, 1920, 3), np.uint8))
 
-    assert seen == [(360, 640, 3)]  # YOLO was shown a half-size copy...
+    assert seen == [(540, 960, 3)]  # YOLO was shown a half-size copy...
     assert boxes == [  # ...but the boxes come back in full-size pixels, sorted left to right
         {"id": 0, "x1": 20.0, "y1": 40.0, "x2": 120.0, "y2": 360.0, "conf": 0.9},
         {"id": 1, "x1": 600.0, "y1": 80.0, "x2": 680.0, "y2": 400.0, "conf": 0.8},
     ]
     assert all(type(box[k]) is float for box in boxes for k in ("x1", "y1", "x2", "y2", "conf"))
+
+
+def test_yolo_is_told_how_big_our_copy_is(monkeypatch):
+    # YOLO shrinks every picture to 640 px by itself unless it is given a size, so making a bigger
+    # copy is not enough. On a real school game, 640 px missed about 1 in 4 players.
+    sizes = []
+
+    class FakeModel:
+        def predict(self, image, **options):
+            sizes.append(options.get("imgsz"))
+            raise LookupError("seen enough")  # we only care about what YOLO was asked
+
+    monkeypatch.setattr(detect, "load_model", FakeModel)
+    for detector in (detect.detect_people, detect.detect_people_and_balls):
+        with pytest.raises(LookupError):
+            detector(np.zeros((1080, 1920, 3), np.uint8))
+    assert sizes == [960, 960]
 
 
 def test_small_frames_are_not_upscaled_and_boxes_stay_inside_the_frame():
@@ -253,14 +270,14 @@ def test_frame_boxes_are_in_original_pixels_and_cached(client, post_video, tmp_p
         return np.array([[300.0, 40.0, 340.0, 200.0, 0.8], [10.0, 20.0, 60.0, 180.0, 0.9]])
 
     monkeypatch.setattr(detect, "_predict", fake_predict)
-    video_id = post_video(make_test_video(tmp_path / "wide.mp4", size=(1280, 720))).json()["id"]
+    video_id = post_video(make_test_video(tmp_path / "wide.mp4", size=(1920, 1080))).json()["id"]
 
     first = client.get(f"/api/videos/{video_id}/frame", params={"t": 2})
     assert first.status_code == 200, first.text
     body = first.json()
     assert body["t"] == 2.0
-    assert (body["width"], body["height"]) == (1280, 720)
-    assert calls == [(360, 640, 3)]
+    assert (body["width"], body["height"]) == (1920, 1080)
+    assert calls == [(540, 960, 3)]
     assert [(b["id"], b["x1"], b["y1"], b["x2"], b["y2"]) for b in body["boxes"]] == [
         (0, 20.0, 40.0, 120.0, 360.0),
         (1, 600.0, 80.0, 680.0, 400.0),
@@ -270,7 +287,7 @@ def test_frame_boxes_are_in_original_pixels_and_cached(client, post_video, tmp_p
     image = client.get(body["image_url"])
     assert image.status_code == 200
     assert image.headers["content-type"] == "image/jpeg"
-    assert cv2.imdecode(np.frombuffer(image.content, np.uint8), cv2.IMREAD_COLOR).shape == (720, 1280, 3)
+    assert cv2.imdecode(np.frombuffer(image.content, np.uint8), cv2.IMREAD_COLOR).shape == (1080, 1920, 3)
 
     # Asking again, even for a time that rounds to the same 0.1 s, comes from the cache.
     again = client.get(f"/api/videos/{video_id}/frame", params={"t": 2.04})

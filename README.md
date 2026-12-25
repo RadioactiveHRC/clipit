@@ -33,7 +33,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
   identifies the exact original file: change one byte and it changes completely. Every clip ClipIt makes is
   later tied back to it.
 - ClipIt grabs the frame at 0:02 and runs **YOLO** (the smallest model, `yolo11n`, on the CPU) to box every
-  person. The frame is shrunk to 640 px wide first, which is much faster and still finds players.
+  person. The frame is shrunk to 960 px wide first, which is faster and still finds almost every player.
 - You tap the box around you. If you're not in that frame, jump to any later moment and try again.
 - The YOLO weights (about 5 MB) download automatically into `storage/models/` the first time.
 
@@ -43,7 +43,7 @@ Tracking runs in two stages. The slow one runs once; the fast one re-runs every 
 
 ```mermaid
 flowchart LR
-    V[Game film] --> A["Stage A, once (slow)<br/>every 3rd frame (~10 fps)<br/>shrink to 640 px<br/>YOLO: people + balls"]
+    V[Game film] --> A["Stage A, once (slow)<br/>every 3rd frame (~10 fps)<br/>shrink to 960 px<br/>YOLO: people + balls"]
     A --> T["Tracker gives each person<br/>an id that stays the same<br/>frame to frame"]
     T --> D[("detections.json.gz<br/>every box, id and<br/>jersey colors")]
     P["Your pick + your fixes<br/>(anchors)"] --> B
@@ -51,8 +51,9 @@ flowchart LR
     B --> K[("track.json<br/>time, box, confidence<br/>for every sampled frame")]
 ```
 
-- **Stage A (about 1.7 minutes for a 10-minute 720p game on a laptop CPU).** ClipIt reads every 3rd frame
-  of a 30 fps video, shrinks it to 640 px wide and runs YOLO once to find people and the ball. A small
+- **Stage A (about 3 minutes for a 10-minute 1080p game on an Apple M5 laptop, with no GPU).** ClipIt reads
+  every 3rd frame of a 30 fps video, shrinks it to 960 px wide and runs YOLO once to find people and the ball.
+  (We started at 640 px. On a real school game that missed about 1 in 4 players, see "Tested on real film".) A small
   [ByteTrack](https://arxiv.org/abs/2110.06864)-style tracker (`backend/clipit/bytetrack.py`) gives each
   person an id that stays the same from frame to frame. For every person it also saves a **jersey color
   fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
@@ -249,7 +250,7 @@ film, and is strongest when the source is an official school stream/Hudl upload.
   which is why you choose and trim the clips yourself.
 - If the box sat on a teammate for a few seconds, those seconds count as *their* speed. Fix the track
   before finding plays.
-- **The ball is often missed.** YOLO looks at a 640 px copy of each frame, where a ball across the court
+- **The ball is often missed.** YOLO looks at a 960 px copy of each frame, where a ball across the court
   is only a few pixels wide. So "ball nearby" mostly lights up for close-up moments; finding plays leans on
   your speed and the crowd's noise.
 

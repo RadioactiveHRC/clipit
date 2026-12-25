@@ -25,7 +25,9 @@ BALL_CLASS = 32  # ...and class 32 means "sports ball"
 MIN_CONFIDENCE = 0.25  # ignore guesses YOLO is less than 25% sure about
 # A ball is tiny and blurry, so YOLO is rarely sure about it. Keep weaker guesses for balls.
 BALL_MIN_CONFIDENCE = 0.15
-INFERENCE_WIDTH = 640  # YOLO looks at a 640 px wide copy: much faster, and still plenty of detail
+# YOLO looks at a copy this wide. Measured on a real school basketball game: at 640 px it found 77% of
+# the players we had marked by hand, at 960 px 92%. A wider copy finds a few more but takes twice as long.
+INFERENCE_WIDTH = 960
 
 _model = None
 _model_lock = threading.Lock()
@@ -109,7 +111,14 @@ def to_boxes(
 def _predict(image: np.ndarray) -> np.ndarray:
     """Run YOLO on one BGR image. Returns an (n, 5) array of [x1, y1, x2, y2, conf] rows."""
     model = load_model()
-    result = model.predict(image, device="cpu", classes=[PERSON_CLASS], conf=MIN_CONFIDENCE, verbose=False)[0]
+    result = model.predict(
+        image,
+        imgsz=INFERENCE_WIDTH,  # without this, YOLO shrinks our copy to 640 px by itself
+        device="cpu",
+        classes=[PERSON_CLASS],
+        conf=MIN_CONFIDENCE,
+        verbose=False,
+    )[0]
     xyxy = result.boxes.xyxy.cpu().numpy()
     conf = result.boxes.conf.cpu().numpy()
     if len(conf) == 0:
@@ -128,7 +137,12 @@ def _predict_people_and_balls(image: np.ndarray) -> np.ndarray:
     """Run YOLO once for people AND balls. Returns an (n, 6) array of [x1, y1, x2, y2, conf, class]."""
     model = load_model()
     result = model.predict(
-        image, device="cpu", classes=[PERSON_CLASS, BALL_CLASS], conf=BALL_MIN_CONFIDENCE, verbose=False
+        image,
+        imgsz=INFERENCE_WIDTH,
+        device="cpu",
+        classes=[PERSON_CLASS, BALL_CLASS],
+        conf=BALL_MIN_CONFIDENCE,
+        verbose=False,
     )[0]
     if len(result.boxes) == 0:
         return np.zeros((0, 6))
