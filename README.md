@@ -22,7 +22,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 - [x] Milestone 2: upload + pick your player
 - [x] Milestone 3: player tracking
 - [x] Milestone 4: play detection + reel
-- [ ] Milestone 5: signed verification
+- [x] Milestone 5: signed verification
 - [ ] Milestone 6: demo mode + polish
 
 ## How it works
@@ -106,11 +106,59 @@ flowchart LR
 - **The reel.** Each kept clip is cut from the original film **frame-accurately** (re-encoded, not just
   copied), and gets a small "Verified by ClipIt" badge with the reel's short link. A title card with your
   name, number, position and class year goes first. The reel remembers exactly which seconds of the full
-  game every clip came from; Milestone 5 uses that to prove it.
+  game every clip came from; the next step uses that to prove it.
 - **Your name never touches the ffmpeg command line.** The title card and badge are drawn as images with
   Pillow and laid over the video, so typing something tricky in the name box can't change what ffmpeg does.
 - Speed on a laptop CPU: finding plays in a 10-minute game takes about half a second; an 8-clip reel takes
   about 4 seconds.
+
+### 4. Sign the reel so anyone can check it
+
+```mermaid
+flowchart LR
+    F["Game film<br/>SHA-256 fingerprint<br/>(the exact file)"] --> M
+    R["Each clip's stretch<br/>of the film"] --> H["Picture fingerprint (phash)<br/>of every frame,<br/>badge corner painted gray"]
+    H --> M["manifest.json<br/>reel id, athlete, film's SHA-256,<br/>where each clip starts and ends<br/>in the film, frame fingerprints,<br/>the title card"]
+    M --> S["Signed with the server's<br/>Ed25519 private key"]
+    S --> V["Verify page (the badge link)<br/>signature status, and each clip<br/>next to the same seconds<br/>of the original film"]
+    S --> C["Check a reel<br/>upload any copy: fingerprint<br/>its frames and compare them<br/>with the signed ones"]
+```
+
+- **Two kinds of fingerprint.**
+  - A **SHA-256** names one exact file: change a single byte and it changes completely. The manifest holds
+    the SHA-256 of the game film and of the finished reel.
+  - A **perceptual hash (phash)** names what a picture *looks like*. ClipIt turns a frame gray, shrinks it
+    to 64 x 64 squares, and keeps 64 yes/no answers about its broad light and dark patterns
+    (`backend/clipit/fingerprint.py`). A copy that a website re-encoded or shrank has completely different
+    bytes, but its phash differs in only a few of the 64 bits. The number of bits that differ is called the
+    **Hamming distance**.
+- **The manifest** (`manifest.py`) is ClipIt's written promise about one reel: the reel's id and when it was
+  made, the athlete's name, number, position and class, the film's SHA-256 and length, and for every clip
+  where it starts and ends **in the film** and **in the reel**. It lists a phash every half second of each
+  clip (with both times, so a person can look one up) and, for the checker, a phash of every single frame.
+  The fingerprints are taken from the **original film's** frames, not from the reel: ClipIt cuts each clip's
+  stretch of the film a second time without the badge and fingerprints that.
+- **The signature** (`signing.py`). The first time the server starts it makes an **Ed25519** key pair. The
+  private key stays in `storage/keys/` (never committed, readable only by the server's user) and signs every
+  manifest. The public key is at `/api/public-key`. If someone changes one character of a manifest, such as
+  the athlete's name or a clip's time, the signature no longer fits. A manifest is never signed twice, and
+  if the key file goes missing the server refuses to start rather than quietly making a new one, which
+  would make every old reel look tampered with.
+- **The verify page** (`/v/<reel id>`, the link on every clip's badge). It shows whether the signature
+  checks out, the athlete the reel was signed for, the film's fingerprint, and every clip **side by side**
+  with the same seconds of the original film, with one button that plays both together. These pages are
+  unlisted: nothing lists them and search engines are told not to index them. Only the clips' own seconds of
+  the film are public, never the whole game.
+- **Check a reel** (`/check`). A recruiter uploads the copy they were sent. ClipIt fingerprints every frame
+  of it and, for each signed clip, slides the clip along the upload to find where it fits best
+  (`clip_align.py`), then goes through it frame by frame (`reel_check.py`). The answer reads like:
+  - "✅ Clip 2 matches the full game at 3:41–3:49"
+  - "❌ Clip 3: altered frames at 0:17"
+  - "❌ 0:09–0:11 of your file isn't part of the signed reel"
+
+  It never asks "does this frame look like *some* moment of the game?". A fixed camera makes moments a
+  second apart look almost the same, so that question is too easy to pass. It only asks "does this frame
+  look like the moment the signed manifest says it is?".
 
 ## Project layout
 
@@ -137,6 +185,9 @@ make check   # ruff + eslint, pytest, next build
 ```
 
 ## Honest limits
+
+In one sentence: tracking can lose players in crowds; verification proves a clip matches the uploaded source
+film, and is strongest when the source is an official school stream/Hudl upload.
 
 - **Tracking can lose you in crowds.** Two players in the **same jersey** who cross paths look identical
   to a color fingerprint, so the box can jump to your teammate. That's why the fix button exists: one tap
