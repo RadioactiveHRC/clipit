@@ -97,3 +97,33 @@ export function buildSegments(points: TrackPoint[], sampleSeconds: number, durat
 export function lostSeconds(lostSegments: [number, number][], sampleSeconds: number): number {
   return lostSegments.reduce((sum, [start, end]) => sum + Math.max(0, end - start) + sampleSeconds, 0);
 }
+
+const SHORTEST_GAP = 1; // seconds; shorter gaps don't matter for a clip
+const FIRST_STEP = 2; // seconds; right at the start of a gap you're usually still hidden
+
+/**
+ * The next moment to show when you walk through the gaps, or null when there are none left after `after`.
+ * It lies a little way into the first lost stretch still ahead. So after a tap that's in the next gap, and
+ * after a skip ("I'm not in this picture") it's later in the same one. Skipping twice in a row makes the
+ * steps grow (2, 2, 4, 8... seconds), so ten minutes of warm-up take a few taps and not hundreds.
+ */
+export function nextGapMoment(
+  gaps: [number, number][],
+  after: number,
+  skipsInARow: number,
+  sampleSeconds: number,
+): number | null {
+  const step = FIRST_STEP * 2 ** Math.max(0, skipsInARow - 1);
+  for (const [start, lastLost] of gaps) {
+    const from = Math.max(start, after);
+    const left = lastLost + sampleSeconds - from;
+    if (left >= SHORTEST_GAP) return from + Math.min(step, left / 2);
+  }
+  return null;
+}
+
+/** The gaps worth filling, longest first. */
+export function gapsToFill(gaps: [number, number][], sampleSeconds: number): [number, number][] {
+  const length = ([start, lastLost]: [number, number]) => lastLost + sampleSeconds - start;
+  return gaps.filter((gap) => length(gap) >= SHORTEST_GAP).sort((a, b) => length(b) - length(a));
+}

@@ -42,8 +42,9 @@ export function FindPlaysButton({ videoId }: { videoId: string }) {
           Track looks right? Find your plays.
         </h2>
         <p className="text-sm text-emerald-900/80">
-          ClipIt scores every second of the game by how fast you move, whether the ball is near you, and how loud
-          the crowd gets, then picks your best moments. It takes a few seconds.
+          ClipIt scores every second where it found you by how fast you move, whether the ball is near you, and how
+          loud the crowd gets, then picks your best moments. Gaps can&apos;t have plays, so fill the ones around your
+          best moments first.
         </p>
       </div>
       <button

@@ -19,8 +19,8 @@ export default function TrackPage({ params }: PageProps<"/videos/[id]/track">) {
         </Link>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Check your track</h1>
         <p className="max-w-2xl text-slate-600">
-          ClipIt follows the player you picked through the whole game. Play the film and watch the green box. If it
-          ever jumps to someone else, stop there and fix it with one tap.
+          Play the film and watch the green box. If it ever jumps to someone else, stop there and fix it with one tap.
+          Where the timeline is red, ClipIt lost you and needs a tap to pick you up again.
         </p>
       </header>
 
