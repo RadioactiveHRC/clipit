@@ -76,6 +76,10 @@ export default function Home() {
             <Card title="It can't tell you">
               <li>If the game film was edited before it was uploaded. A film from the school or Hudl is the best start.</li>
               <li>If the sound was changed. Only the picture is compared.</li>
+              <li>
+                If an edit is tiny: one digit on the title card, a flash shorter than 0.15 seconds, or about a second
+                swapped for nearly the same moment.
+              </li>
               <li>Much about a cropped, filtered or very blurry copy. ClipIt then says it can&apos;t tell.</li>
             </Card>
           </div>

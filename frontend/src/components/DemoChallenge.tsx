@@ -25,7 +25,9 @@ export function DemoChallenge() {
   if (state.kind === "ready") return <Challenge demo={state.demo} />;
   return (
     <div className={CARD}>
-      <h2 className="text-xl font-bold tracking-tight">The demo game isn&apos;t here yet</h2>
+      <h2 className="text-xl font-bold tracking-tight">
+        {state.kind === "error" ? "We couldn't load the demo" : "The demo game isn't here yet"}
+      </h2>
       <p className="mt-1 text-slate-600">
         {state.kind === "error" ? (
           state.message
