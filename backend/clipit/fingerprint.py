@@ -33,24 +33,18 @@ MASK_GRAY = 128  # the flat mid-gray painted over the badge
 
 # The largest Hamming distance (out of 64 bits) we still call "the same picture".
 #
-# Measured on the Milestone 4 test game (a real 720p reel with 3 clips; badge masked; each of the 41
-# stored points compared with the copy's frames within 1 frame of where it should be):
-#   honest copies, same moment:  the reel itself, re-encoded at crf 35, shrunk to 640x360 or 320x180,
-#                                re-encoded at 25 or 60 fps, VP9/WebM ............ max 2
-#                                320x180 + 25 fps + crf 35 at once, 240p at crf 40,
-#                                a brightness/contrast/color filter ............... max 4
-#   a WRONG moment of the same game (2+ s away) ...... min 2, 1% at 6, 5% at 10, median 18
-#   two different videos (another fake game, moving rectangles) ......... min 18, median 32+
-#   a mirrored copy (flipped left to right), same moment ................ min 16, median 22
-#   letterboxed (black bars added) min 14; cropped 5% at each edge: min 2, median 8, max 14
-# The danger is the middle line: a fixed camera filming a mostly still field makes far-apart moments
-# look alike. So the checker only ever compares a frame with the moment the signed manifest CLAIMS
-# (never "any moment that looks similar"), and a clip only matches if EVERY stored point passes.
-# Swapping a clip for another stretch of the same game passed at most 54% of a clip's points at 8,
-# but 85% at 10 and 93% at 12 (where it starts to come close to fooling the check). End to end at 8,
-# swapping the 2nd clip for each of 130 other stretches of the game never verified (best: 11 of 14).
-# 8 leaves room above every honest copy (4) and sits well below mirrored or unrelated video (14+).
-# (A cropped copy is "altered": cropping changes what the recruiter sees, so that's fair.)
+# Measured on real 720p reels (badge masked), frame by frame against the same moment of the signed reel:
+#   honest copies: re-encoded, shrunk to 640x360 or 320x180, 5 to 120 frames a second, WebM,
+#                  240p at crf 40, a phone app's 320x180 ............................. 0 to 4 bits
+#   copies that lost their color tags (some converters do that), gray, gamma .......... median 4, max 10
+#   the same fixed camera at a WRONG moment (2+ s away) ............ 1% under 6, 5% under 10, median 18
+#   a mirrored copy .......... 16 or more;    another video .......... 18 or more, median 32
+# So 8 is above nearly every honest frame and far below other footage. But look at the "wrong moment"
+# line: with a fixed camera, SOME frames of another moment pass. One frame alone proves nothing. That is
+# why the checker never asks "does this look like some moment of the reel?". It walks through all the
+# frames in order (reel_walk.py), and what counts is that they stay in step. We tried it: a whole clip
+# replaced by any other stretch of the same film was caught every time (over 1,500 tries; the only ones
+# that passed were 0.13 s off, which is the same play).
 MATCH_THRESHOLD = 8
 
 Mask = tuple[float, float, float, float]  # (x, y, w, h) as fractions of the frame's width and height

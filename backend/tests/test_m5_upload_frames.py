@@ -6,12 +6,13 @@ look. Title cards are compared square by square, so another athlete's card never
 """
 
 import base64
+from fractions import Fraction
 
 import numpy as np
 import pytest
 
 from clipit import fingerprint as fp
-from clipit import reel_check, title_card, upload_frames
+from clipit import overlays, reel_check, reel_render, title_card, upload_frames
 from clipit.hashing import sha256_file
 from tests import m5_spec_helpers as m5
 from tests.videos import make_test_video
@@ -28,14 +29,23 @@ def game(tmp_path_factory):
 # --- Decoding ---
 
 
-def test_hash_upload_keeps_at_most_30_frames_a_second(tmp_path):
+def test_every_frame_of_a_fast_copy_is_looked_at(tmp_path):
+    """Skipping frames would be quicker, but then something could be hidden on the skipped ones."""
     path = make_test_video(tmp_path / "fast.mp4", seconds=2, fps=60, use_ffmpeg=True)
     upload = upload_frames.hash_upload(path, [MASK, (0.8, 0.9, 0.1501, 0.08)])
     assert len(upload.hashes) == 1  # two masks that paint the same squares are hashed once
-    assert 58 <= upload.times.size <= 61 and upload.gap == pytest.approx(1 / 30, abs=1e-3)
+    assert 118 <= upload.times.size <= 121 and upload.gap == pytest.approx(1 / 60, abs=1e-3)
     assert upload.duration == pytest.approx(2.0, abs=0.05)
     assert (upload.width, upload.height) == (640, 360) and upload.sha256 == sha256_file(path)
-    assert upload.bars == (0, 0, 0, 0) and upload.pictures == {}
+    assert upload.bars == (0, 0, 0, 0) and upload.pictures == {} and not upload.blank.any()
+
+
+def test_black_frames_are_marked_blank(game, tmp_path):
+    fade = "tpad=start_duration=1:start_mode=add:color=black"
+    copy = m5.transform(game.paths["a"], tmp_path / "black.mp4", "-vf", fade)
+    upload = upload_frames.hash_upload(copy, [MASK])
+    assert upload.blank[:9].all() and not upload.blank[12:].any()
+    assert reel_check.check_video(copy, game.verify["a"]["manifest"])["verdict"] == "verified"
 
 
 def test_files_that_are_not_videos_or_too_long_are_refused(tmp_path, monkeypatch):
@@ -46,6 +56,10 @@ def test_files_that_are_not_videos_or_too_long_are_refused(tmp_path, monkeypatch
     monkeypatch.setattr(upload_frames, "MAX_SECONDS", 1.0)
     with pytest.raises(reel_check.VideoTooLong):
         upload_frames.hash_upload(make_test_video(tmp_path / "long.mp4", seconds=4), [MASK])
+    monkeypatch.setattr(upload_frames, "MAX_SECONDS", 600.0)
+    monkeypatch.setattr(upload_frames, "MAX_FRAMES", 20)  # short, but with too many frames to go through
+    with pytest.raises(reel_check.VideoTooLong):
+        upload_frames.hash_upload(make_test_video(tmp_path / "dense.mp4", seconds=4), [MASK])
 
 
 # --- Black bars ---
@@ -104,10 +118,43 @@ def test_the_signed_title_card_is_the_reels_own_card(game):
     title = round(reel["title_card_seconds"] * m5.FPS)
     for frame in frames[:title]:
         small = fp.shrink(frame)
-        assert title_card.same_card(small, signed)
+        assert title_card.compare_cards(small, signed) == title_card.MATCH
         washed_out = (small * 0.85 + 25).astype(np.uint8)  # less contrast, brighter blacks
-        assert title_card.same_card(washed_out, signed)
-    assert not title_card.same_card(fp.shrink(frames[title + 1]), signed)  # the first clip
+        assert title_card.compare_cards(washed_out, signed) == title_card.MATCH
+    first_clip = fp.shrink(frames[title + 1])
+    assert title_card.compare_cards(first_clip, signed) != title_card.MATCH
+
+
+def card_picture(tmp_path, player: dict, *filters: str) -> np.ndarray:
+    """A title card as a copy shows it: drawn, saved as video with these ffmpeg options, read back."""
+    png, clean, copy = tmp_path / "card.png", tmp_path / "clean.mp4", tmp_path / "copy.mp4"
+    overlays.title_card((1280, 720), player, "localhost:3000/v/k3j9x2m4qa").save(png)
+    reel_render.render_title(png, clean, Fraction(30), 15)
+    m5.transform(clean, copy, *filters)
+    return fp.shrink(m5.read_frames(copy)[5])
+
+
+GOOD, TERRIBLE = ("-crf", "28"), ("-vf", "scale=320:180", "-crf", "46")
+CROPPED = ("-vf", "crop=iw*0.96:ih*0.96,scale=1280:720", "-crf", "20")
+
+
+@pytest.mark.parametrize(
+    "change, copy, expected",
+    [
+        ({}, GOOD, "match"),
+        ({"name": "Juan Martínez"}, GOOD, "changed"),
+        ({"number": "7"}, GOOD, "changed"),
+        ({}, TERRIBLE, "unclear"),  # the right card, but too smeared to read: not an accusation
+        ({"number": "7"}, TERRIBLE, "unclear"),
+        ({"name": "Juan Martínez"}, TERRIBLE, "changed"),  # so different that it shows anyway
+        ({}, CROPPED, "unclear"),
+    ],
+)
+def test_comparing_title_cards(tmp_path, change, copy, expected):
+    player = {"name": "José Martínez", "number": "10", "position": "Midfielder", "grad_year": 2028}
+    signed = card_picture(tmp_path, player, "-crf", "16")
+    seen = card_picture(tmp_path, {**player, **change}, *copy)
+    assert title_card.compare_cards(seen, signed) == expected
 
 
 def test_another_athletes_card_is_not_the_same_card(tmp_path, game):
@@ -122,4 +169,4 @@ def test_another_athletes_card_is_not_the_same_card(tmp_path, game):
         path.write_bytes(client.get(f"/api/reels/{reel['reel_id']}/reel.mp4").content)
     theirs = fp.shrink(m5.read_frames(path)[5])
     ours = title_card.picture_from_text(game.verify["a"]["manifest"]["reel"]["title_card"]["picture"])
-    assert title_card.picture_difference(theirs, ours) > title_card.SQUARE_LIMIT
+    assert title_card.compare_cards(theirs, ours) == title_card.CHANGED

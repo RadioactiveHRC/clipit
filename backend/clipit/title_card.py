@@ -19,6 +19,14 @@ brightness and contrast changes, see picture_difference):
 So a square more than 40 off means "a different card". Some changes are too small to see at
 64 x 64 (#10 to #11: 30, Midfielder to Defender: 38, class of 2028 to 2029: 13). That is why the
 check results also print the signed name, number, position and class for the recruiter to compare.
+
+Sometimes the card can't be compared at all. We can tell from the line at the bottom of it ("Verified
+by ClipIt" and the reel's address), which is in the same place on every card. How far off it is:
+    a good copy 2 to 6; another reel's card 26 to 63
+    a terrible copy (320x180 at crf 44 and worse) 32 to 63, and then even the RIGHT name is 41 to 72 off,
+        as much as a changed number
+    a cropped, zoomed, mirrored or squeezed picture 88 to 153: nothing is where it should be
+In the last two cases the answer is "unclear", never "changed": we don't accuse anyone on a guess.
 """
 
 from __future__ import annotations
@@ -33,6 +41,10 @@ import numpy as np
 from .fingerprint import WORK_SIZE, Mask, phash_hex, shrink, small_phash
 
 SQUARE_LIMIT = 40  # a square further off than this (of 255) means a different card (see above)
+FOOTER_ROW = 56  # the bottom line is below this row of the 64
+SMEARED_FOOTER, BLURRY_LIMIT = 20, 90  # footer and card this far off: the same card in a terrible copy?
+MOVED_FOOTER = 80  # footer this far off: the picture was cropped or squeezed
+MATCH, CHANGED, UNCLEAR = "match", "changed", "unclear"
 
 
 def picture_text(small: np.ndarray) -> str:
@@ -51,8 +63,8 @@ def picture_from_text(text: str) -> np.ndarray:
     return np.frombuffer(raw, dtype=np.uint8).reshape(WORK_SIZE, WORK_SIZE)
 
 
-def picture_difference(seen: np.ndarray, signed: np.ndarray) -> float:
-    """How far the most different square is (0 to 255), after undoing brightness and contrast.
+def square_differences(seen: np.ndarray, signed: np.ndarray) -> np.ndarray:
+    """How far off each square is (0 to 255), after undoing brightness and contrast.
 
     A copy may come out a bit brighter or with more contrast (a phone app, a website's re-encode).
     So we first find the straight line a * seen + b closest to the signed picture (least squares) and
@@ -62,11 +74,22 @@ def picture_difference(seen: np.ndarray, signed: np.ndarray) -> float:
     y = signed.astype(np.float64).ravel()
     line = np.vstack([x, np.ones_like(x)]).T
     (a, b), *_ = np.linalg.lstsq(line, y, rcond=None)
-    return float(np.abs(a * x + b - y).max())
+    return np.abs(a * x + b - y).reshape(seen.shape)
 
 
-def same_card(seen: np.ndarray, signed: np.ndarray) -> bool:
-    return picture_difference(seen, signed) <= SQUARE_LIMIT
+def picture_difference(seen: np.ndarray, signed: np.ndarray) -> float:
+    """How far off the most different square is."""
+    return float(square_differences(seen, signed).max())
+
+
+def compare_cards(seen: np.ndarray, signed: np.ndarray) -> str:
+    """MATCH, CHANGED, or UNCLEAR (the copy is too blurry, or its picture was moved, so we can't tell)."""
+    differences = square_differences(seen, signed)
+    card, footer = differences.max(), differences[FOOTER_ROW:].max()
+    if card <= SQUARE_LIMIT:
+        return MATCH
+    blurry = footer > SMEARED_FOOTER and card <= BLURRY_LIMIT
+    return UNCLEAR if blurry or footer > MOVED_FOOTER else CHANGED
 
 
 def title_fingerprint(reel_path: Path, title_seconds: float, mask: Mask) -> dict:

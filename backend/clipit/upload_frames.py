@@ -1,15 +1,17 @@
 """Reading an uploaded copy of a reel: when each frame is shown, and its perceptual hash.
 
-The file is decoded ONCE. Every frame (at most 30 a second) is shrunk to 64 x 64 gray squares and
-hashed once per badge corner (each signed reel says where its badge is, see fingerprint.py). We also
-keep the little picture of frames that look like a reel's title card (title_card.py checks those),
-and notice black bars around the picture, for a second try when nothing matched (see find_bars).
+The file is decoded ONCE, and EVERY frame is looked at. (Skipping some would be faster for a 60 frames
+a second copy, but then a fake scoreboard drawn on just the skipped frames would never be noticed.)
+Each frame is shrunk to 64 x 64 gray squares and hashed once per badge corner (each signed reel says
+where its badge is, see fingerprint.py). We also keep the little picture of frames that look like a
+reel's title card (title_card.py checks those), mark blank frames, and notice black bars around the
+picture, for a second try when nothing matched (see find_bars).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,15 +22,18 @@ from .fingerprint import MATCH_THRESHOLD, WORK_SIZE, Mask, mask_box, shrink, sma
 from .hashing import sha256_file
 
 MAX_SECONDS = 600.0  # 10 minutes: a highlight reel, not a whole game
-MAX_PER_SECOND = 30  # a 60 fps copy only needs every 2nd frame
+MAX_FRAMES = 40_000  # 10 minutes at 60 frames a second, and a bit: keeps one check under a minute or so
 MAX_PIXELS = 4096 * 2304  # bigger than 4K is not a reel someone was sent
-BAR_EVERY = 15  # look for black bars in every 15th kept frame (about 2 a second)
+USUAL_FPS = 30  # only used when a file doesn't say how fast it plays
+BAR_EVERY = 15  # look for black bars in every 15th frame (about 2 a second)
 BAR_DARK, BAR_FLAT = 40, 6  # a bar row/column is darker than 40 (of 255) and nearly flat (std < 6)...
 BAR_SHARE = 0.95  # ...in at least 95% of those frames (a dark title card can't fool it)
-MAX_PICTURES = 1800  # keep at most a minute of title-card lookalikes (4 KB each); a reel's card is 3 s
+BLANK_RANGE = 12  # a picture whose brightest and darkest squares are this close shows nothing at all
+MAX_PICTURES = 3600  # keep at most a minute of title-card lookalikes (4 KB each); a reel's card is 3 s
 
 Box = tuple[int, int, int, int]
 Bars = tuple[int, int, int, int]  # black bars around the picture in pixels: (top, bottom, left, right)
+NO_BARS: Bars = (0, 0, 0, 0)
 
 
 class UnreadableVideo(ValueError):
@@ -36,7 +41,7 @@ class UnreadableVideo(ValueError):
 
 
 class VideoTooLong(ValueError):
-    """The file is longer than MAX_SECONDS."""
+    """The file is longer than MAX_SECONDS, or has more than MAX_FRAMES frames."""
 
 
 def box_of(mask: Mask) -> Box:
@@ -48,18 +53,22 @@ def box_of(mask: Mask) -> Box:
 class Upload:
     """What we saw in an uploaded file."""
 
-    times: np.ndarray  # seconds into the file, one per kept frame
-    hashes: dict[Box, np.ndarray]  # masked area -> uint64 hash per kept frame
+    times: np.ndarray  # seconds into the file, one per frame
+    hashes: dict[Box, np.ndarray]  # masked area -> uint64 hash per frame
     duration: float
     width: int
     height: int
     sha256: str
-    gap: float  # the usual time between two kept frames
+    gap: float  # the usual time between two frames
     pictures: dict[int, np.ndarray] = field(default_factory=dict)  # frame -> 64 x 64, title-card lookalikes
-    bars: Bars = (0, 0, 0, 0)  # black bars seen around the picture (not cut off unless asked)
+    bars: Bars = NO_BARS  # black bars seen around the picture (not cut off unless asked)
+    blank: np.ndarray | None = None  # per frame: is it one flat color (black, usually)?
 
     def hashes_for(self, mask: Mask) -> np.ndarray:
         return self.hashes[box_of(mask)]
+
+
+# --- Black bars ---
 
 
 def find_bars(dark_rows: np.ndarray, dark_columns: np.ndarray, samples: int) -> Bars:
@@ -70,7 +79,7 @@ def find_bars(dark_rows: np.ndarray, dark_columns: np.ndarray, samples: int) -> 
     look like a bar in almost every frame. Bars covering most of the picture are just a dark video.
     """
     if samples == 0:
-        return (0, 0, 0, 0)
+        return NO_BARS
 
     def run(flags: np.ndarray) -> int:
         """How many rows (or columns) from this edge are a bar. Under 1% is encoder padding: none."""
@@ -81,15 +90,60 @@ def find_bars(dark_rows: np.ndarray, dark_columns: np.ndarray, samples: int) -> 
     top, bottom = run(dark_rows), run(dark_rows[::-1])
     left, right = run(dark_columns), run(dark_columns[::-1])
     if top + bottom > 0.7 * len(dark_rows) or left + right > 0.7 * len(dark_columns):
-        return (0, 0, 0, 0)
+        return NO_BARS
     return (top, bottom, left, right)
 
 
-def _bar_flags(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Which rows and which columns of one gray frame are black and flat."""
-    rows = (gray.mean(axis=1) < BAR_DARK) & (gray.std(axis=1) < BAR_FLAT)
-    columns = (gray.mean(axis=0) < BAR_DARK) & (gray.std(axis=0) < BAR_FLAT)
-    return rows, columns
+class BarWatcher:
+    """Counts how often each row and column looks like a black bar, on half-size frames (faster)."""
+
+    def __init__(self) -> None:
+        self.samples = 0
+        self.rows = self.columns = np.zeros(0, dtype=int)
+
+    def look(self, frame: np.ndarray) -> None:
+        half = cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(half, cv2.COLOR_BGR2GRAY)
+        dark_rows = (gray.mean(axis=1) < BAR_DARK) & (gray.std(axis=1) < BAR_FLAT)
+        dark_columns = (gray.mean(axis=0) < BAR_DARK) & (gray.std(axis=0) < BAR_FLAT)
+        first = self.samples == 0
+        self.rows = dark_rows.astype(int) if first else self.rows + dark_rows
+        self.columns = dark_columns.astype(int) if first else self.columns + dark_columns
+        self.samples += 1
+
+    def bars(self) -> Bars:
+        top, bottom, left, right = find_bars(self.rows, self.columns, self.samples)
+        return (2 * top, 2 * bottom, 2 * left, 2 * right)
+
+
+# --- Decoding ---
+
+
+def frames_of(path: Path | str) -> Iterator[tuple[float, np.ndarray]]:
+    """(seconds into the file, picture) of every frame. Raises UnreadableVideo or VideoTooLong."""
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise UnreadableVideo("OpenCV could not open the file.")
+        fps, frames = cap.get(cv2.CAP_PROP_FPS) or 0.0, cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        if frames > MAX_FRAMES or (fps > 0 and frames / fps > MAX_SECONDS + 1):
+            raise VideoTooLong()
+        previous, count = -1.0, 0
+        while cap.grab():
+            t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+            if not math.isfinite(t) or t <= previous:  # a file with broken times: count frames instead
+                t = previous + 1.0 / (fps if fps > 0 else USUAL_FPS)
+            previous, count = t, count + 1
+            if t > MAX_SECONDS + 1 or count > MAX_FRAMES:  # the file's header lied about its length
+                raise VideoTooLong()
+            ok, frame = cap.retrieve()
+            if not ok or frame is None:
+                continue
+            if frame.shape[0] * frame.shape[1] > MAX_PIXELS:
+                raise UnreadableVideo("The picture is bigger than 4K.")
+            yield t, frame
+    finally:
+        cap.release()
 
 
 def hash_upload(
@@ -99,7 +153,7 @@ def hash_upload(
     titles: Sequence[tuple[Mask, int]] = (),
     crop: Bars | None = None,
 ) -> Upload:
-    """Decode the file once and hash every frame (at most 30 a second) for each mask.
+    """Decode the file once and hash every frame for each mask.
 
     titles: (mask, title card phash) of the signed reels; frames within MATCH_THRESHOLD of one keep
     their little picture. crop: bars to cut off every frame first. Pass sha256 if you know it.
@@ -109,62 +163,31 @@ def hash_upload(
     looks = [(box_of(mask), phash) for mask, phash in titles]
     rows: dict[Box, list[int]] = {box: [] for box in boxes}
     times: list[float] = []
+    blank: list[bool] = []
     pictures: dict[int, np.ndarray] = {}
-    dark_rows = dark_columns = None
-    samples = width = height = 0
-    cap = cv2.VideoCapture(str(path))
-    try:
-        if not cap.isOpened():
-            raise UnreadableVideo("OpenCV could not open the file.")
-        fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
-        if fps > 0 and cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps > MAX_SECONDS + 1:
-            raise VideoTooLong()
-        previous = -1.0
-        while cap.grab():
-            t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
-            if not math.isfinite(t) or t <= previous:  # a file with broken times: count frames instead
-                t = previous + 1.0 / (fps if fps > 0 else MAX_PER_SECOND)
-            previous = t
-            if t > MAX_SECONDS + 1:  # the file's header lied about its length
-                raise VideoTooLong()
-            if times and t < times[-1] + 1.0 / MAX_PER_SECOND - 0.002:
-                continue  # more than 30 frames a second: skip this one without decoding its colors
-            ok, frame = cap.retrieve()
-            if not ok or frame is None:
-                continue
-            if not times:
-                height, width = frame.shape[:2]
-                if width * height > MAX_PIXELS:
-                    raise UnreadableVideo("The picture is bigger than 4K.")
-            if crop is not None:
-                top, bottom, left, right = crop
-                frame = frame[top : frame.shape[0] - bottom, left : frame.shape[1] - right]
-            elif len(times) % BAR_EVERY == 0:  # watch for black bars, on a half-size copy (faster)
-                half = cv2.resize(
-                    frame, (frame.shape[1] // 2, frame.shape[0] // 2), interpolation=cv2.INTER_AREA
-                )
-                flags = _bar_flags(cv2.cvtColor(half, cv2.COLOR_BGR2GRAY))
-                dark_rows = flags[0].astype(int) if dark_rows is None else dark_rows + flags[0]
-                dark_columns = flags[1].astype(int) if dark_columns is None else dark_columns + flags[1]
-                samples += 1
-            small = shrink(frame)  # once per frame; each mask only repaints a corner of a copy of it
-            hashed = {box: small_phash(small, mask) for box, mask in boxes.items()}
-            for box, value in hashed.items():
-                rows[box].append(value)
-            like_a_card = any((hashed[box] ^ phash).bit_count() <= MATCH_THRESHOLD for box, phash in looks)
-            if like_a_card and len(pictures) < MAX_PICTURES:
-                pictures[len(times)] = small
-            times.append(t)
-    finally:
-        cap.release()
+    watcher = BarWatcher()
+    width = height = 0
+    for t, frame in frames_of(path):
+        if not times:
+            height, width = frame.shape[:2]
+        if crop is not None:
+            top, bottom, left, right = crop
+            frame = frame[top : frame.shape[0] - bottom, left : frame.shape[1] - right]
+        elif len(times) % BAR_EVERY == 0:
+            watcher.look(frame)
+        small = shrink(frame)  # once per frame; each mask only repaints a corner of a copy of it
+        hashed = {box: small_phash(small, mask) for box, mask in boxes.items()}
+        for box, value in hashed.items():
+            rows[box].append(value)
+        like_a_card = any((hashed[box] ^ phash).bit_count() <= MATCH_THRESHOLD for box, phash in looks)
+        if like_a_card and len(pictures) < MAX_PICTURES:
+            pictures[len(times)] = small
+        blank.append(int(small.max()) - int(small.min()) <= BLANK_RANGE)
+        times.append(t)
     if not times:
         raise UnreadableVideo("No frames could be decoded.")
     stamps = np.array(times)
-    gap = float(np.median(np.diff(stamps))) if len(stamps) > 1 else 1.0 / MAX_PER_SECOND
-    bars: Bars = (0, 0, 0, 0)
-    if dark_rows is not None and dark_columns is not None:
-        top, bottom, left, right = find_bars(dark_rows, dark_columns, samples)
-        bars = (2 * top, 2 * bottom, 2 * left, 2 * right)  # found on half-size frames
+    gap = float(np.median(np.diff(stamps))) if len(stamps) > 1 else 1.0 / USUAL_FPS
     return Upload(
         times=stamps,
         hashes={box: np.array(values, dtype=np.uint64) for box, values in rows.items()},
@@ -174,5 +197,6 @@ def hash_upload(
         sha256=sha256 or sha256_file(path),
         gap=gap,
         pictures=pictures,
-        bars=bars,
+        bars=watcher.bars(),
+        blank=np.array(blank),
     )

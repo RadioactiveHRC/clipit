@@ -149,12 +149,15 @@ flowchart LR
   with the same seconds of the original film, with one button that plays both together. These pages are
   unlisted: nothing lists them and search engines are told not to index them. Only the clips' own seconds of
   the film are public, never the whole game.
-- **Check a reel** (`/check`). A recruiter uploads the copy they were sent. ClipIt fingerprints every frame
-  of it and, for each signed clip, slides the clip along the upload to find where it fits best
-  (`clip_align.py`), then goes through it frame by frame (`reel_check.py`). The answer reads like:
+- **Check a reel** (`/check`). A recruiter uploads the copy they were sent. Think of two flip books: the
+  signed reel and the copy. ClipIt fingerprints every frame of the copy (`upload_frames.py`) and turns both
+  books one page at a time (`reel_walk.py`). In an honest copy the pictures keep matching. Where they stop
+  matching, something was cut out, moved or put in, and `reel_judge.py` says what and when:
   - "✅ Clip 2 matches the full game at 3:41–3:49"
-  - "❌ Clip 3: altered frames at 0:17"
+  - "❌ Clip 3: edited or changed at 0:17"
   - "❌ 0:09–0:11 of your file isn't part of the signed reel"
+  - "❔ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt
+    doesn't call a video altered when bad quality could be the reason.
 
   It never asks "does this frame look like *some* moment of the game?". A fixed camera makes moments a
   second apart look almost the same, so that question is too easy to pass. It only asks "does this frame

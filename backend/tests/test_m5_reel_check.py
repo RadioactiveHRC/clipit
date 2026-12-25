@@ -1,105 +1,28 @@
-"""Milestone 5 (builder's tests): the checker's logic, on made-up hash timelines.
-
-No video is decoded here: an Upload is just "frame k is shown at k/fps and has hash H". The "film" is a
-row of random 64-bit hashes (two random hashes differ in about 32 bits, far above the threshold), so
-every moment is unmistakable and each test controls exactly what the copy contains. The title card is
-one hash plus a little 64 x 64 picture (title_card.py compares those pictures).
-"""
-
-from dataclasses import dataclass
+"""Milestone 5 (builder's tests): what the checker says about good and bad copies, on made-up timelines."""
 
 import numpy as np
 import pytest
 
-from clipit import reel_check, signed_reel
-from clipit.fingerprint import MATCH_THRESHOLD, phash_hex
-from clipit.title_card import picture_text
-from clipit.upload_frames import Upload, box_of
-
-FPS = 10
-MASK = (0.8, 0.9, 0.15, 0.08)
-FILM = [int(h) for h in np.random.default_rng(5).integers(0, 2**64 - 1, size=400, dtype=np.uint64)]
-FOREIGN = [int(h) for h in np.random.default_rng(6).integers(0, 2**64 - 1, size=100, dtype=np.uint64)]
-TITLE = 30  # frames (3 s)
-# Reel: title card, then film frames 50-99 (clip 0, 5 s), then film frames 200-239 (clip 1, 4 s).
-CLIPS = [(50, 50), (200, 40)]
-PLAYER = {"name": "José Martínez", "number": "10", "position": "Midfielder", "grad_year": 2028}
-
-
-@dataclass
-class Card:
-    """A title card frame: its hash, and the little picture the checker keeps for it."""
-
-    hash: int
-    picture: np.ndarray
-
-
-CARD_PICTURE = np.random.default_rng(7).integers(0, 256, size=(64, 64)).astype(np.uint8)
-RENAMED = CARD_PICTURE.copy()
-RENAMED[24:32, 8:56] = 255 - RENAMED[24:32, 8:56]  # the name line says something else
-CARD = Card(int(FOREIGN[99]), CARD_PICTURE)
-
-
-def reel_frames() -> list:
-    frames: list = [CARD] * TITLE
-    for first, count in CLIPS:
-        frames = frames + FILM[first : first + count]
-    return frames
-
-
-def point(film_frame: int, reel_frame: int) -> dict:
-    return {"source_t": film_frame / FPS, "reel_t": reel_frame / FPS, "phash": phash_hex(FILM[film_frame])}
-
-
-def make_manifest(clips=CLIPS, reel_sha="reel-sha", reel_id="abcdefghij") -> dict:
-    rows, every, start = [], [], TITLE
-    for index, (first, count) in enumerate(clips):
-        ks = list(range(0, count, 5)) + ([count - 1] if (count - 1) % 5 else [])
-        rows.append({
-            "index": index, "source_start": first / FPS, "source_end": (first + count) / FPS,
-            "reel_start": start / FPS, "reel_end": (start + count) / FPS,
-            "frames": [point(first + k, start + k) for k in ks],
-        })  # fmt: skip
-        every.append([phash_hex(FILM[first + k]) for k in range(count)])
-        start += count
-    reel = {
-        "sha256": reel_sha, "title_card_seconds": TITLE / FPS, "badge": dict(zip("xywh", MASK, strict=True)),
-        "fps": FPS, "title_card": {"phash": phash_hex(CARD.hash), "picture": picture_text(CARD.picture)},
-        "frame_phashes": every,
-    }  # fmt: skip
-    return {"reel_id": reel_id, "player": PLAYER, "reel": reel, "clips": rows}
-
-
-def upload_of(frames: list, sha="copy-sha", fps=FPS) -> Upload:
-    """What hash_upload would see in a file showing these frames (cards keep their pictures)."""
-    hashes = [frame.hash if isinstance(frame, Card) else frame for frame in frames]
-    pictures = {k: frame.picture for k, frame in enumerate(frames) if isinstance(frame, Card)}
-    times = np.arange(len(frames)) / fps
-    return Upload(
-        times, {box_of(MASK): np.array(hashes, dtype=np.uint64)}, len(frames) / fps, 640, 360, sha, 1 / fps,
-        pictures,
-    )  # fmt: skip
-
-
-def check(frames: list, manifest=None, **kwargs) -> dict:
-    return reel_check.check_upload(upload_of(frames, **kwargs), manifest or make_manifest())
-
-
-def statuses(result: dict) -> list[str]:
-    return [clip["status"] for clip in result["clips"]]
-
-
-def nudge(frame, bits: int):
-    """The same frame with its lowest `bits` bits flipped (a re-encoded copy of it)."""
-    if isinstance(frame, Card):
-        return Card(nudge(frame.hash, bits), frame.picture)
-    return frame ^ ((1 << bits) - 1)
-
-
-def at_30_fps(frames: list) -> list:
-    """The same video at 30 frames a second (every frame shown 3 times)."""
-    return [frame for frame in frames for _ in range(3)]
-
+from clipit import reel_judge
+from clipit.fingerprint import MATCH_THRESHOLD
+from tests.m5_timelines import (
+    CARD,
+    CARD_PICTURE,
+    FILM,
+    FOREIGN,
+    FPS,
+    PLAYER,
+    RENAMED,
+    TITLE,
+    Card,
+    at_30_fps,
+    check,
+    make_manifest,
+    nudge,
+    reel_frames,
+    statuses,
+    upload_of,
+)
 
 # --- Copies that check out ---
 
@@ -115,10 +38,11 @@ def test_the_reel_itself():
     assert result["title_card"] == {"status": "match", "start": 0.0, "end": 3.0}
 
 
-def test_a_copy_a_few_bits_off_everywhere_still_matches():
-    assert check([nudge(frame, 4) for frame in reel_frames()])["verdict"] == "verified"
-    # Every frame 5+ bits off is what the same fixed camera a moment later looks like: not the clip.
-    assert check([nudge(frame, 5) for frame in reel_frames()])["verdict"] == "not_found"
+@pytest.mark.parametrize("bits", [2, 4, 6, MATCH_THRESHOLD - 1])
+def test_a_copy_a_few_bits_off_everywhere_still_matches(bits):
+    """Up to 6 bits off everywhere is what a copy with lost color tags looks like: still honest."""
+    result = check([nudge(frame, bits) for frame in reel_frames()])
+    assert result["verdict"] == "verified" and statuses(result) == ["match", "match"]
 
 
 def test_a_few_blurred_frames_still_match():
@@ -236,6 +160,89 @@ def test_one_glitched_frame_is_rounding():
     assert check(frames[:240] + FOREIGN[:1] + frames[240:], fps=30)["verdict"] == "verified"
 
 
+@pytest.mark.parametrize("spread", [1, 3, 5])
+def test_glitches_cant_be_saved_up(spread):
+    """The allowance is for all glitches together: single foreign frames, over and over, are an edit."""
+    frames = reel_frames()
+    for k in range(TITLE + 5, TITLE + 45, spread + 1):
+        frames[k] = FOREIGN[k]
+    assert check(frames)["verdict"] in ("altered", "not_found")
+
+
+def test_foreign_footage_where_two_clips_meet_is_caught():
+    """The end of one clip and the start of the next replaced: 0.2 s each, neither one a lot on its own."""
+    frames = reel_frames()
+    frames[78:82] = FOREIGN[:4]
+    result = check(frames)
+    assert result["verdict"] == "altered" and statuses(result) == ["altered", "altered"]
+    assert [clip["altered_at"] for clip in result["clips"]] == [[7.8], [8.0]]
+
+
+def test_footage_hidden_between_the_frames_of_a_fast_copy_is_caught():
+    """A 20 frames a second copy where every second frame is something else."""
+    frames = [frame for k, real in enumerate(reel_frames()) for frame in (real, FOREIGN[k % 90])]
+    assert check(frames, fps=20)["verdict"] in ("altered", "not_found")
+    honest = [frame for frame in reel_frames() for _ in range(2)]
+    assert check(honest, fps=20)["verdict"] == "verified"
+
+
+def test_foreign_footage_flickering_with_the_title_card_is_caught():
+    flicker = [CARD if k % 5 == 4 else FOREIGN[k] for k in range(95)]
+    result = check(flicker + reel_frames()[TITLE:])
+    assert result["verdict"] == "altered" and result["unexplained"][0][0] == 0.0
+
+
+def test_the_moments_before_a_clip_are_not_the_title_card():
+    """A fixed camera: the 3 s of film before clip 0 look almost like clip 0's first frame."""
+    before = [nudge(FILM[50], 5)] * 30
+    result = check([CARD] * TITLE + before + FILM[80:100] + FILM[200:240])
+    assert result["verdict"] == "altered" and result["unexplained"], result
+
+
+def test_a_clip_shown_twice_is_not_the_signed_reel():
+    result = check(reel_frames() + FILM[50:100])
+    assert statuses(result) == ["match", "match"] and result["verdict"] == "altered"
+    assert result["unexplained"] == [[12.0, 17.0]]
+
+
+def test_clips_cut_a_little_long_or_short_are_trimmed_not_altered():
+    """Someone took clip 0 out of their reel by hand and left 0.4 s of it, or cut into clip 1."""
+    left = check([CARD] * TITLE + FILM[50:54] + FILM[200:240])
+    assert statuses(left) == ["trimmed", "match"] and left["verdict"] == "partial"
+    late = check([CARD] * TITLE + FILM[205:240])
+    assert statuses(late) == ["missing", "trimmed"] and late["verdict"] == "partial"
+
+
+def test_black_at_the_ends_shows_nothing_so_it_hides_nothing():
+    frames = [FOREIGN[0]] * 10 + reel_frames() + [FOREIGN[0]] * 10
+    upload = upload_of(frames)
+    upload.blank = np.array([k < 10 or k >= len(frames) - 10 for k in range(len(frames))])
+    assert reel_judge.check_upload(upload, make_manifest())["verdict"] == "verified"
+    upload.blank[5] = False  # one frame of something in the black is a glitch, half of them isn't
+    assert reel_judge.check_upload(upload, make_manifest())["verdict"] == "verified"
+    upload.blank[:5] = False
+    assert reel_judge.check_upload(upload, make_manifest())["verdict"] == "altered"
+
+
+def test_when_the_whole_picture_was_changed_we_dont_accuse_anyone():
+    """A cropped or filtered copy: what matches is 5 bits off, and some frames are off too far."""
+    frames = [nudge(frame, 5) for frame in reel_frames()]
+    for k in range(50, 56):
+        frames[k] = nudge(reel_frames()[k], MATCH_THRESHOLD + 3)
+    result = check(frames)
+    assert result["verdict"] == "unclear" and "can't tell" in result["summary"]
+
+
+def test_a_copy_that_drops_repeated_frames():
+    """Some apps save a still picture as one long frame: the title card is then a single frame."""
+    frames = reel_frames()
+    upload = upload_of(frames[:1] + frames[TITLE:])
+    upload.times = np.array([0.0] + [k / FPS for k in range(TITLE, len(frames))])
+    upload.duration = len(frames) / FPS
+    result = reel_judge.check_upload(upload, make_manifest())
+    assert result["verdict"] == "verified" and result["unexplained"] == []
+
+
 def test_one_bad_moment_is_caught_at_its_time():
     frames = reel_frames()
     for k in (64, 65, 66):  # 6.4-6.6 s: the stored point at 6.5 s and both its neighbors
@@ -284,95 +291,6 @@ def test_a_different_video_is_not_found():
 
 
 def test_a_bad_signature_is_said_first():
-    result = reel_check.check_upload(upload_of(reel_frames()), make_manifest(), signature_valid=False)
+    result = reel_judge.check_upload(upload_of(reel_frames()), make_manifest(), signature_valid=False)
     assert result["verdict"] == "verified" and result["signature_valid"] is False
     assert "signature" in result["summary"] and "can't be trusted" in result["summary"]
-
-
-# --- The pieces ---
-
-
-def test_ties_go_to_the_shift_closest_to_the_previous_clip():
-    """Clip 1 shows the very same film as clip 0 (a replay): it is found in its own place."""
-    replay = make_manifest(clips=[(50, 50), (50, 50)])
-    frames = [CARD] * TITLE + FILM[50:100] + FILM[50:100]
-    result = check(frames, replay)
-    assert [c["found_start"] for c in result["clips"]] == [3.0, 8.0] and result["verdict"] == "verified"
-
-
-@pytest.mark.parametrize(
-    "explained, expected",
-    [
-        ([(0.0, 3.0), (3.0, 8.0), (8.0, 12.0)], []),
-        ([(0.0, 3.0), (3.0, 8.0), (8.1, 12.0)], []),  # 0.1 s is rounding, not tampering
-        ([(0.0, 3.0), (3.0, 8.0), (8.2, 12.0)], [[8.0, 8.2]]),
-        ([(5.0, 12.0)], [[0.0, 5.0]]),
-        ([(0.0, 5.0)], [[5.0, 12.0]]),
-        ([], [[0.0, 12.0]]),
-    ],
-)
-def test_unexplained_ranges(explained, expected):
-    assert reel_check.unexplained_ranges(12.0, explained, shortest=0.15) == expected
-
-
-def test_what_counts_as_rounding():
-    assert reel_check.min_unexplained(1 / 30) == 0.15 and reel_check.min_unexplained(0.1) == pytest.approx(
-        0.3
-    )
-
-
-@pytest.mark.parametrize(
-    "found, unexplained, title, verdict",
-    [
-        (["match", "match"], [], "match", "verified"),
-        (["match", "missing"], [], "cut", "partial"),
-        (["match", "trimmed"], [], "match", "partial"),
-        (["match", "missing"], [[0, 1]], "match", "altered"),
-        (["altered", "match"], [], "match", "altered"),
-        (["match", "match"], [], "changed", "altered"),
-        (["missing", "missing"], [[0, 9]], "cut", "not_found"),
-    ],
-)
-def test_verdicts(found, unexplained, title, verdict):
-    assert reel_check.decide(found, unexplained, title) == verdict
-
-
-@pytest.mark.parametrize(
-    "damage",
-    [
-        lambda m: m.pop("clips"),
-        lambda m: m["reel"]["frame_phashes"][0].__setitem__(0, "not hex"),
-        lambda m: m["reel"]["frame_phashes"][1].pop(),  # fewer hashes than the clip has frames
-        lambda m: m["reel"]["frame_phashes"].pop(),
-        lambda m: m["reel"].pop("badge"),
-        lambda m: m["reel"].pop("title_card"),
-        lambda m: m["reel"]["title_card"].update(picture="bm9wZQ=="),
-        lambda m: m["reel"].update(fps=0),
-        lambda m: m["reel"].update(fps="nan"),
-        lambda m: m["clips"][0].update(frames=[]),
-        lambda m: m.update(clips="nope"),
-    ],
-)
-def test_a_damaged_manifest_is_refused(damage):
-    manifest = make_manifest()
-    damage(manifest)
-    with pytest.raises(signed_reel.BadManifest):
-        signed_reel.read_manifest(manifest)
-
-
-def test_best_match():
-    a = make_manifest(reel_sha="sha-a", reel_id="aaaaaaaaaa")
-    b = make_manifest(clips=[(200, 40)], reel_sha="sha-b", reel_id="bbbbbbbbbb")  # B = clip 1 of A only
-    assert reel_check.best_match(upload_of(reel_frames()), [b, a]) is a
-    assert reel_check.best_match(upload_of([CARD] * TITLE + FILM[200:240]), [a, b]) is b  # B explains it all
-    assert reel_check.best_match(upload_of(FOREIGN[:50]), [a, b]) is None
-    assert reel_check.best_match(upload_of(FOREIGN[:50], sha="sha-b"), [a, b]) is b  # the exact file
-    assert reel_check.best_match(upload_of(reel_frames()), [{"broken": True}, a]) is a
-
-
-def test_best_match_prefers_the_reel_with_more_whole_clips():
-    """Two athletes' reels share plays; a copy of A cut short still matches A, not B."""
-    a = make_manifest(clips=[(50, 50), (200, 40), (300, 40)], reel_id="aaaaaaaaaa")
-    b = make_manifest(clips=[(300, 40), (50, 50)], reel_id="bbbbbbbbbb")
-    frames = [CARD] * TITLE + FILM[50:100] + FILM[200:240] + FILM[300:320]  # A, cut 2 s into clip 2
-    assert reel_check.best_match(upload_of(frames), [b, a]) is a

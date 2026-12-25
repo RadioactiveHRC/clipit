@@ -46,7 +46,7 @@ The backend (`backend/clipit/`) is a pipeline. Each step saves its result, so th
 | Find the plays | `play_scores.py`, `plays.py`, `audio.py`, `plays_api.py` | `plays.json` |
 | Cut the reel | `overlays.py`, `reel_render.py`, `reels_api.py` | `reels/<id>/reel.mp4`, `reel.json` |
 | Sign it | `fingerprint.py`, `title_card.py`, `manifest.py`, `signing.py` | `manifest.json`, `manifest.sig`, `source-<n>.mp4` |
-| Check a copy | `upload_frames.py`, `clip_align.py`, `reel_check.py`, `verify_api.py` | nothing: the upload is deleted |
+| Check a copy | `upload_frames.py`, `reel_check.py`, `reel_walk.py`, `reel_judge.py`, `verify_api.py` | nothing: the upload is deleted |
 
 Shared by all of them: `storage.py` (every file read and write), `jobs.py` (slow work in the background),
 `errors.py`, `scratch.py`, `media.py`.
@@ -78,7 +78,8 @@ The website (`frontend/src/`): pages in `app/`, everything on them in `component
 - Comments are short and say **why**. The code already says what.
 - Keep files under 400 lines (500 is the hard limit). Split by job, not by size.
 - Math and decisions are pure functions with no files, video or network (`tracking.py`, `plays.py`,
-  `clip_align.py`). Thin `*_api.py` files do the reading, writing and HTTP. That is what makes them testable.
+  `reel_walk.py`, `reel_judge.py`). Thin `*_api.py` files do the reading, writing and HTTP. That is what makes
+  them testable.
 - Check input where it enters (the endpoint), then trust it inside.
 - Python: type hints, lines up to 110 characters, ruff clean. TypeScript: no `any`, eslint clean.
 - Change only what the task needs, and match the file you're in.
@@ -114,6 +115,8 @@ The website (`frontend/src/`): pages in `app/`, everything on them in `component
 
 - Never ask "does this frame look like **some** moment of the game?". A fixed camera makes moments a second apart
   look almost the same. Only ask "does it look like the moment the signed manifest says it is?".
+- Every frame of the copy is compared, and all glitches share **one** allowance (`reel_judge.py`). Two
+  allowances that each look harmless can be added up by somebody who wants to hide something.
 - The numbers (how many bits may differ, how many frames may fail) were **measured** on honest copies and on
   forged ones. If you change one, measure both again and update the comment and the README.
 - There are two ways to be wrong, and both matter. Calling an honest copy altered accuses a real athlete. Calling
