@@ -1,9 +1,10 @@
 """Reading a browser upload as it streams in, so a 2 GB game film is never held in memory or copied twice.
 
-The upload endpoint in videos.py uses these pieces:
+The upload endpoints (game films in videos.py, "Check a reel" in verify_api.py) use these pieces:
     limited_body      hands over the request body in the pieces the network delivers, and stops
                       reading once the upload passes the size limit
-    FileFieldReader   picks the video's bytes out of the upload form, piece by piece
+    FileFieldReader   picks the video's bytes out of the upload form, piece by piece (and keeps
+                      any short text fields sent along with it, like a reel id)
     save_piece        fingerprints each piece (SHA-256) and writes it to disk
 """
 
@@ -15,6 +16,9 @@ from python_multipart import MultipartParser
 from python_multipart.multipart import parse_options_header
 
 from .hashing import RunningHash
+
+MAX_TEXT_FIELDS = 8  # text fields kept from one form (the rest are skipped)
+MAX_TEXT_BYTES = 1000  # each kept text field is cut off after this many bytes
 
 
 class UploadTooLarge(Exception):
@@ -49,7 +53,11 @@ class FileFieldReader:
         self.field_name = field_name.encode()
         self.filename: str | None = None  # known once the file field's headers have arrived
         self.finished = False  # True once the file's last byte has arrived
+        # Small text fields sent with the file (like the "Check a reel" form's reel_id), by name.
+        self.fields: dict[str, str] = {}
         self._in_file = False
+        self._text_name: str | None = None  # the text field being read right now
+        self._text = bytearray()
         self._header_name = b""
         self._header_value = b""
         self._disposition = b""
@@ -92,15 +100,23 @@ class FileFieldReader:
         )
         if self._in_file:
             self.filename = options[b"filename"].decode("utf-8", errors="replace")
+        elif b"filename" not in options and len(self.fields) < MAX_TEXT_FIELDS:
+            self._text_name = options.get(b"name", b"").decode("utf-8", errors="replace")
 
     def _on_part_data(self, data: bytes, start: int, end: int) -> None:
         if self._in_file:
             self._pieces.append(data[start:end])
+        elif self._text_name is not None and len(self._text) < MAX_TEXT_BYTES:
+            self._text += data[start:end][: MAX_TEXT_BYTES - len(self._text)]  # a short text, never a novel
 
     def _on_part_end(self) -> None:
         if self._in_file:
             self.finished = True
+        elif self._text_name is not None:
+            self.fields[self._text_name] = self._text.decode("utf-8", errors="replace")
         self._in_file = False
+        self._text_name = None
+        self._text = bytearray()
 
 
 async def limited_body(request: Request, max_bytes: int) -> AsyncIterator[bytes]:

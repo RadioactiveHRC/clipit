@@ -230,3 +230,21 @@ def test_public_key_info(store):
     assert pem_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) == raw
     assert info["fingerprint"] == hashlib.sha256(raw).hexdigest()[:16]
     assert "PRIVATE" not in json.dumps(info)
+
+
+def test_the_public_key_endpoint_never_shows_the_private_key(client, store):
+    response = client.get("/api/public-key")
+    assert response.status_code == 200
+    assert response.json() == signing.public_key_info(store)
+    pem = store.local_path(KEY).read_text()
+    private_raw = serialization.load_pem_private_key(pem.encode(), password=None).private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    assert "PRIVATE" not in response.text
+    assert pem.splitlines()[1] not in response.text
+    assert base64.b64encode(private_raw).decode() not in response.text
+    assert private_raw.hex() not in response.text
+    # A signature made with the server's key checks out against the served public key.
+    signature = signing.sign_manifest(SAMPLE, signing.load_or_create_key(store))
+    served = Ed25519PublicKey.from_public_bytes(base64.b64decode(response.json()["public_key"]))
+    assert signing.verify_manifest(SAMPLE, signature, served) is True
