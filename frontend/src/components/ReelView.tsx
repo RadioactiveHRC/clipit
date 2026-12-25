@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { describeError, getReel, isNotFound, isValidReelId, type Job, type Reel } from "@/lib/api";
+import { describeError, getReel, isNotFound, isValidReelId, type Job, type PublicReel } from "@/lib/api";
 import { useReelPolling } from "@/lib/useReelPolling";
 import { JobProgress } from "@/components/JobProgress";
 import { ReelDone } from "@/components/ReelDone";
@@ -19,7 +19,7 @@ export function ReelSkeleton() {
 }
 
 /** JobProgress draws a progress bar for a Job, so describe the rendering reel as one. */
-function renderingJob(reel: Reel): Job {
+function renderingJob(reel: PublicReel): Job {
   return {
     name: "reel",
     status: "running",
@@ -34,10 +34,11 @@ function renderingJob(reel: Reel): Job {
 
 type LoadError = { notFound: boolean; message: string };
 
-export default function ReelView({ reelId }: { reelId: string }) {
+/** videoId: the game film the reel came from, when this page's link says (null otherwise). */
+export default function ReelView({ reelId, videoId }: { reelId: string; videoId: string | null }) {
   // Check the id's shape before asking the server, so a mistyped link gets a clear answer.
   const validId = isValidReelId(reelId);
-  const [reel, setReel] = useState<Reel | null>(null);
+  const [reel, setReel] = useState<PublicReel | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const connectionError = useReelPolling(reel, setReel);
 
@@ -83,7 +84,7 @@ export default function ReelView({ reelId }: { reelId: string }) {
 
   if (!reel) return <ReelSkeleton />;
 
-  const playsHref = `/videos/${encodeURIComponent(reel.video_id)}/plays`;
+  const playsHref = videoId ? `/videos/${encodeURIComponent(videoId)}/plays` : null;
 
   if (reel.status === "error") {
     return (
@@ -91,9 +92,11 @@ export default function ReelView({ reelId }: { reelId: string }) {
         <h2 className="text-xl font-bold tracking-tight">This reel didn&apos;t finish</h2>
         <p>{reel.error || "Something went wrong while making it."}</p>
         <p className="text-sm">Your kept plays are still saved. Go back and press &ldquo;Make my reel&rdquo; again.</p>
-        <Link href={playsHref} className={primaryButton}>
-          Back to your plays
-        </Link>
+        {playsHref && (
+          <Link href={playsHref} className={primaryButton}>
+            Back to your plays
+          </Link>
+        )}
       </section>
     );
   }
@@ -111,12 +114,14 @@ export default function ReelView({ reelId }: { reelId: string }) {
           </p>
         </div>
         <JobProgress job={renderingJob(reel)} label="Making your reel" connectionError={connectionError} />
-        <Link href={playsHref} className={`${secondaryButton} w-fit`}>
-          Back to your plays
-        </Link>
+        {playsHref && (
+          <Link href={playsHref} className={`${secondaryButton} w-fit`}>
+            Back to your plays
+          </Link>
+        )}
       </section>
     );
   }
 
-  return <ReelDone reel={reel} />;
+  return <ReelDone reel={reel} playsHref={playsHref} />;
 }

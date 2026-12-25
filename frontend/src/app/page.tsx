@@ -9,12 +9,19 @@ export default function Home() {
         ClipIt cuts a player&apos;s highlights from full game film and gives every clip a signed link back to the
         original footage. Coming together during Cosmo Hacks 2026.
       </p>
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <Link
           href="/upload"
           className="inline-flex items-center rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-emerald-700 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
         >
           Upload game film
+        </Link>
+        {/* For recruiters and coaches who were sent a reel and want to know if it's real. */}
+        <Link
+          href="/check"
+          className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-5 py-3 font-semibold text-slate-800 shadow-sm hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
+        >
+          Check a reel
         </Link>
       </div>
     </main>

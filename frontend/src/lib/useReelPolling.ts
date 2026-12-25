@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { describeError, getReel, type Reel } from "@/lib/api";
+import { describeError, getReel, type PublicReel } from "@/lib/api";
 
 // Same pace as job polling: once a second feels live without spamming a busy laptop.
 const POLL_MS = 1000;
@@ -11,7 +11,7 @@ const POLL_MS = 1000;
  *
  * Returns a message while the server isn't answering. We keep trying anyway.
  */
-export function useReelPolling(reel: Reel | null, onUpdate: (next: Reel) => void): string | null {
+export function useReelPolling(reel: PublicReel | null, onUpdate: (next: PublicReel) => void): string | null {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [failedChecks, setFailedChecks] = useState(0); // bumping this schedules another check
   const report = useEffectEvent(onUpdate);

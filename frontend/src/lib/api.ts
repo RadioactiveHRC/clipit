@@ -1,7 +1,7 @@
 // Everything the website needs to talk to the ClipIt backend lives here, so the
 // pages never build URLs or parse errors by hand.
 
-import type { Play, PlayStatus, PlayerInfo, Plays, Reel } from "@/lib/playTypes";
+import type { Play, PlayStatus, PlayerInfo, Plays, PublicReel, Reel } from "@/lib/playTypes";
 
 // Where the backend runs. NEXT_PUBLIC_ means Next.js copies it into the browser bundle.
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -135,7 +135,7 @@ export class ApiError extends Error {
   }
 }
 
-const BACKEND_DOWN =
+export const BACKEND_DOWN =
   `Can't reach the ClipIt server at ${API_URL}. ` + `Start the backend with "make backend", then try again.`;
 
 /** Turns any thrown value into a sentence we can show the user. */
@@ -145,7 +145,7 @@ export function describeError(err: unknown): string {
 }
 
 /** FastAPI sends {detail: "..."}, or a list of problems for bad input. Pull out readable text. */
-function detailFrom(body: unknown, status: number): string {
+export function detailFrom(body: unknown, status: number): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string" && detail) return detail;
   if (Array.isArray(detail)) {
@@ -156,7 +156,7 @@ function detailFrom(body: unknown, status: number): string {
   return `The server had a problem (error ${status}).`;
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -165,7 +165,7 @@ function parseJson(text: string): unknown {
 }
 
 /** A small wrapper around fetch: JSON in, JSON out, friendly errors. */
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, { cache: "no-store", ...init });
@@ -320,7 +320,7 @@ export function debugVideoUrl(id: string, version?: string | null): string {
 
 // ---- Milestone 4: plays and reels ----
 
-export type { Play, PlayStatus, PlayerInfo, Plays, Reel, ReelClip, ReelStatus, ScoreSecond } from "@/lib/playTypes";
+export type { Play, PlayStatus, PlayerInfo, Plays, PublicReel, Reel, ReelClip, ReelStatus, ScoreSecond } from "@/lib/playTypes";
 
 /** What PATCH /plays/{play_id} can change. Leave a field out to keep it. */
 export type PlayChange = { status?: PlayStatus; start?: number; end?: number };
@@ -373,8 +373,8 @@ export function createReel(id: string, player: PlayerInfo, playIds: string[], pl
   return request<Reel>(`${videoPath(id)}/reels`, jsonInit("POST", body));
 }
 
-export function getReel(reelId: string): Promise<Reel> {
-  return request<Reel>(reelPath(reelId));
+export function getReel(reelId: string): Promise<PublicReel> {
+  return request<PublicReel>(reelPath(reelId));
 }
 
 /** Every reel made from this video, newest first. */

@@ -2,19 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { reelThumbUrl, reelVideoUrl, type Reel, type ReelClip } from "@/lib/api";
+import { reelThumbUrl, reelVideoUrl, type PublicReel, type ReelClip } from "@/lib/api";
 import { formatClockTenths, formatMadeAt } from "@/lib/format";
 import { playerTagline } from "@/lib/playerInfo";
 import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
 import { primaryButton, secondaryButton } from "@/components/buttonStyles";
 
-/** The finished reel: the video, a download, the verify link, and where every clip came from. */
-export function ReelDone({ reel }: { reel: Reel }) {
+/**
+ * The finished reel: the video, a download, the verify link, and where every clip came from.
+ * playsHref: the owner's plays page, when this page knows which game film the reel came from.
+ */
+export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: string | null }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   usePauseWhenHidden(videoRef);
   const tagline = playerTagline(reel.player);
   const clips = [...reel.clips].sort((a, b) => a.reel_start - b.reel_start);
-  const playsHref = `/videos/${encodeURIComponent(reel.video_id)}/plays`;
 
   function watchClip(clip: ReelClip) {
     const player = videoRef.current;
@@ -59,7 +61,7 @@ export function ReelDone({ reel }: { reel: Reel }) {
         </div>
       </section>
 
-      <ShortLink shortUrl={reel.short_url} />
+      <ShortLink shortUrl={reel.short_url} reelId={reel.reel_id} />
 
       <section aria-labelledby="clips-heading" className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div>
@@ -100,17 +102,19 @@ export function ReelDone({ reel }: { reel: Reel }) {
         </ol>
       </section>
 
-      <Link href={playsHref} className={`${secondaryButton} w-fit`}>
-        Back to your plays
-      </Link>
+      {playsHref && (
+        <Link href={playsHref} className={`${secondaryButton} w-fit`}>
+          Back to your plays
+        </Link>
+      )}
     </div>
   );
 }
 
 type CopyState = "idle" | "copied" | "failed";
 
-/** The short verify link, with a Copy button. */
-function ShortLink({ shortUrl }: { shortUrl: string }) {
+/** The short verify link, with a Copy button and a way to open the public page yourself. */
+function ShortLink({ shortUrl, reelId }: { shortUrl: string; reelId: string }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [copy, setCopy] = useState<CopyState>("idle");
@@ -163,9 +167,9 @@ function ShortLink({ shortUrl }: { shortUrl: string }) {
         {copy === "copied" && "Link copied."}
         {copy === "failed" && "Couldn't copy automatically. The link is selected, so press Ctrl+C (or Cmd+C)."}
       </p>
-      <p className="text-xs text-emerald-900/70">
-        The public verification page is coming soon. Until it&apos;s live, this link won&apos;t open anything yet.
-      </p>
+      <Link href={`/v/${encodeURIComponent(reelId)}`} className={`${secondaryButton} w-fit`}>
+        Open the public verify page
+      </Link>
     </section>
   );
 }

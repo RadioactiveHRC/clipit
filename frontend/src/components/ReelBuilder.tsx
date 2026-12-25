@@ -84,7 +84,8 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
     setBusyReelId(null);
     try {
       const reel = await createReel(videoId, player, plays.map((play) => play.id), playsFoundAt);
-      router.push(`/reels/${encodeURIComponent(reel.reel_id)}`); // keep "Starting…" until that page opens
+      // ?video= gives the reel page its "Back to your plays" link. Keep "Starting…" until it opens.
+      router.push(`/reels/${encodeURIComponent(reel.reel_id)}?video=${encodeURIComponent(videoId)}`);
     } catch (err) {
       setSubmitting(false);
       if (!isConflict(err)) {
@@ -196,7 +197,7 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
               <p>{submitError}</p>
               {busyReelId && (
                 <Link
-                  href={`/reels/${encodeURIComponent(busyReelId)}`}
+                  href={`/reels/${encodeURIComponent(busyReelId)}?video=${encodeURIComponent(videoId)}`}
                   className="w-fit rounded font-semibold text-emerald-800 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
                 >
                   Watch that reel&apos;s progress

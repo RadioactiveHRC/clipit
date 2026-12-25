@@ -54,7 +54,7 @@ export function ReelList({ videoId }: { videoId: string }) {
         {reels.map((reel) => (
           <li key={reel.reel_id}>
             <Link
-              href={`/reels/${encodeURIComponent(reel.reel_id)}`}
+              href={`/reels/${encodeURIComponent(reel.reel_id)}?video=${encodeURIComponent(videoId)}`}
               className="flex items-center gap-3 rounded-lg border border-slate-200 p-2 hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
             >
               {reel.status === "done" ? (

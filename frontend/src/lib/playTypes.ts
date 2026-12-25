@@ -62,9 +62,12 @@ export type ReelClip = {
 
 export type ReelStatus = "rendering" | "done" | "error";
 
-export type Reel = {
+/**
+ * A reel as anyone with its link sees it (GET /api/reels/<id>). It never says which game film it
+ * came from: the film's id would open the whole game.
+ */
+export type PublicReel = {
   reel_id: string;
-  video_id: string;
   status: ReelStatus;
   error: string | null;
   progress: number; // 0..1
@@ -78,3 +81,6 @@ export type Reel = {
   title_card_seconds: number;
   clips: ReelClip[];
 };
+
+/** A reel in the list for one game film (/api/videos/<id>/reels), which already knows the film. */
+export type Reel = PublicReel & { video_id: string };
