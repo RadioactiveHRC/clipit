@@ -199,6 +199,13 @@ def test_the_moments_before_a_clip_are_not_the_title_card():
     assert result["verdict"] == "altered" and result["unexplained"], result
 
 
+def test_the_frame_before_a_clip_is_not_a_title_card():
+    """The game film itself has no title card, but the frame before clip 0 looks like clip 0's first one."""
+    before = [nudge(FILM[50], 2)]
+    result = check(FOREIGN[:20] + before + FILM[50:100] + FILM[200:240])
+    assert result["title_card"] == {"status": "cut", "start": None, "end": None}
+
+
 def test_a_clip_shown_twice_is_not_the_signed_reel():
     result = check(reel_frames() + FILM[50:100])
     assert statuses(result) == ["match", "match"] and result["verdict"] == "altered"
@@ -230,7 +237,7 @@ def test_when_the_whole_picture_was_changed_we_dont_accuse_anyone():
     for k in range(50, 56):
         frames[k] = nudge(reel_frames()[k], MATCH_THRESHOLD + 3)
     result = check(frames)
-    assert result["verdict"] == "unclear" and "can't tell" in result["summary"]
+    assert result["verdict"] == "unclear" and "doesn't mean it was edited" in result["summary"]
 
 
 def test_a_copy_that_drops_repeated_frames():

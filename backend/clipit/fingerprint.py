@@ -33,7 +33,8 @@ MASK_GRAY = 128  # the flat mid-gray painted over the badge
 
 # The largest Hamming distance (out of 64 bits) we still call "the same picture".
 #
-# Measured on real 720p reels (badge masked), frame by frame against the same moment of the signed reel:
+# Measured on 720p reels ClipIt cut from our test games (photos of people moved over a drawn field, with a
+# still and a panning camera), frame by frame against the same moment of the signed reel, badge masked:
 #   honest copies: re-encoded, shrunk to 640x360 or 320x180, 5 to 120 frames a second, WebM,
 #                  240p at crf 40, a phone app's 320x180 ............................. 0 to 4 bits
 #   copies that lost their color tags (some converters do that), gray, gamma .......... median 4, max 10

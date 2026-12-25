@@ -56,6 +56,7 @@ class Comparison:
     page: np.ndarray  # which page of the signed reel is shown (or NOT_IN_REEL)
     different: np.ndarray  # shows a page, but looks different from it
     nothing: np.ndarray  # blank (black, usually): shows nothing, so there is nothing to be fake
+    card: np.ndarray  # shows a title card
     changed_card: np.ndarray  # shows a title card that says something else
     unclear_card: np.ndarray  # shows a title card too blurry to compare
     typical_bits: float  # how far off a matching picture usually is (one number for the whole copy)
@@ -101,20 +102,21 @@ def bits_off(hashes: np.ndarray, page: np.ndarray, pages: np.ndarray, slack: int
 
 def read_cards(
     upload: Upload, signed: SignedReel, card_frames: list[tuple[int, int]], step_count: int
-) -> tuple[np.ndarray, np.ndarray]:
-    """For each step: does a title card with something else on it show? One too blurry to compare?
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For each step: does a title card show? One with something else on it? One too blurry to compare?
 
     card_frames: (step, frame of the copy) for every frame that shows a title card.
     """
-    changed, unclear = np.zeros(step_count, dtype=bool), np.zeros(step_count, dtype=bool)
+    card, changed, unclear = (np.zeros(step_count, dtype=bool) for _ in range(3))
     answers: dict[int, str] = {}  # (a frame can be on screen for several steps: compare it once)
     for step, frame in card_frames:
         if frame not in answers:
             seen = upload.pictures.get(int(frame))
             answers[frame] = UNCLEAR if seen is None else compare_cards(seen, signed.title_picture)
+        card[step] = True
         changed[step] |= answers[frame] == CHANGED
         unclear[step] |= answers[frame] == UNCLEAR
-    return changed, unclear
+    return card, changed, unclear
 
 
 def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
@@ -146,9 +148,9 @@ def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
     on_card = (page >= 0) & (page < clip_starts[0])
     frames_shown = [*enumerate(screen), *zip(step_of, range(len(hashes)), strict=True)]
     card_frames = [(step, frame) for step, frame in frames_shown if on_card[step] and likes_card[frame]]
-    changed, unclear = read_cards(upload, signed, card_frames, len(page))
+    card, changed, unclear = read_cards(upload, signed, card_frames, len(page))
     typical = float(np.median(matching)) if len(matching) else 0.0
-    return Comparison(page, different, nothing, changed, unclear, typical), clip_starts
+    return Comparison(page, different, nothing, card, changed, unclear, typical), clip_starts
 
 
 def without_glitches(wrong: np.ndarray, fps: float) -> np.ndarray:
@@ -216,9 +218,9 @@ def clip_result(clip: Clip, first_page: int, seen: Comparison, wrong: np.ndarray
     return row
 
 
-def title_result(seen: Comparison, first_clip_page: int, fps: float) -> dict:
+def title_result(seen: Comparison, fps: float) -> dict:
     """Is the title card the one ClipIt drew? "cut" means there is no title card in the video."""
-    showing = runs((seen.page >= 0) & (seen.page < first_clip_page))
+    showing = runs(seen.card)
     if not showing:
         return {"status": "cut", "start": None, "end": None}
     status = MATCH
@@ -259,8 +261,8 @@ NOT_FOUND_SUMMARY = (
     "was changed: cropped, rotated, filmed off a screen, or with a border or logo added."
 )
 UNCLEAR_SUMMARY = (
-    "We can't tell. The whole picture of this video is different from the signed reel (cropped, filtered, or "
-    "very low quality), so some of it can't be compared. Ask for the original file."
+    "The whole picture of this video is different from the signed reel (cropped, filtered, or very low "
+    "quality), so some of it can't be compared. That doesn't mean it was edited: ask for the original file."
 )
 
 
@@ -310,7 +312,7 @@ def check_upload(upload: Upload, manifest: dict, *, signature_valid: bool | None
             outside |= seen.different & (seen.page >= first_page) & (seen.page <= last_page)
         rows.append(row)
     outside |= seen.different & (seen.page < clip_starts[0])  # where the title card should be
-    title = title_result(seen, clip_starts[0], fps)
+    title = title_result(seen, fps)
     statuses = [row["status"] for row in rows]
     found = any(status != "missing" for status in statuses)
     unexplained = time_ranges(wrong & outside, fps) if found else []
