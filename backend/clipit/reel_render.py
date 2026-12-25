@@ -162,8 +162,8 @@ def render_clip(
     source_rate: Fraction,
     size: tuple[int, int],
     rate: Fraction,
-    badge_png: Path,
-    badge_xy: tuple[int, int],
+    badge_png: Path | None,
+    badge_xy: tuple[int, int] | None,
     has_audio: bool,
     out: Path,
     start: float = 0.0,
@@ -171,6 +171,8 @@ def render_clip(
     """One clip: exactly clip.out_frames frames from clip.first_frame on, resized, badge on top.
 
     `start` is when the film's first picture appears in the file (see video_start).
+    badge_png=None makes the same frames WITHOUT the badge: the public "original footage" segment
+    shown next to each clip on the verify page (Milestone 5).
     """
     # When our first frame appears in the file. Seek to half a frame before it: ffmpeg drops
     # everything before the seek point, so the frame before ours is dropped and ours is kept,
@@ -182,9 +184,14 @@ def render_clip(
     width, height = size
     video = (
         f"[0:v]setpts=PTS-STARTPTS,fps={rate},trim=end_frame={clip.out_frames},"
-        f"scale={width}:{height},setsar=1[clip];"
-        f"[clip][1:v]overlay={badge_xy[0]}:{badge_xy[1]}:format=auto,format=yuv420p[v]"
+        f"scale={width}:{height},setsar=1"
     )
+    inputs = ["-ss", f"{seek:.6f}", "-i", str(source)]
+    if badge_png is not None and badge_xy is not None:
+        inputs += ["-i", str(badge_png)]
+        video += f"[clip];[clip][1:v]overlay={badge_xy[0]}:{badge_xy[1]}:format=auto,format=yuv420p[v]"
+    else:
+        video += ",format=yuv420p[v]"
     if has_audio:
         silence = []
         sound = (
@@ -193,10 +200,10 @@ def render_clip(
         )
     else:
         silence = ["-f", "lavfi", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
-        sound = f"[2:a]atrim=duration={length}[a]"
+        silent_input = inputs.count("-i")  # inputs are numbered from 0: silence comes after the others
+        sound = f"[{silent_input}:a]atrim=duration={length}[a]"
     _run([
-        ffmpeg_exe(), "-nostdin", "-y", "-v", "error",
-        "-ss", f"{seek:.6f}", "-i", str(source), "-i", str(badge_png), *silence,
+        ffmpeg_exe(), "-nostdin", "-y", "-v", "error", *inputs, *silence,
         "-filter_complex", f"{video};{sound}", "-map", "[v]", "-map", "[a]",
         *VIDEO_SETTINGS, "-r", str(rate), *PART_AUDIO, "-t", length, str(out),
     ])  # fmt: skip

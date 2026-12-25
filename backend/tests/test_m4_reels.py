@@ -99,7 +99,8 @@ def test_make_a_reel(client, store, found, game_video, tmp_path):
         },
     ]
     assert reel["duration"] == pytest.approx(3.0 + 5.0 + 5.5)
-    assert client.get(f"/api/reels/{reel_id}").json() == reel
+    public = {key: value for key, value in reel.items() if key != "video_id"}  # never the film's id
+    assert client.get(f"/api/reels/{reel_id}").json() == public
     assert client.get(f"/api/videos/{video_id}/reels").json() == [reel]
     saved = store.read_json(f"reels/{reel_id}/reel.json")
     assert saved["source_sha256"] == client.get(f"/api/videos/{video_id}").json()["sha256"]

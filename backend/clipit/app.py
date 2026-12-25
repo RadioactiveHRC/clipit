@@ -5,12 +5,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, jobs, plays_api, reels_api, scratch, track_api, videos
+from . import config, jobs, plays_api, reels_api, scratch, signing, track_api, videos
+from .storage import get_storage
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scratch.clean_scratch()  # half-made reels/debug videos from a render the last run never finished
+    # Make the signing key now, not in the middle of a render. (If it went missing after reels were
+    # signed, this stops the server with a clear message instead of quietly making a new one.)
+    signing.load_or_create_key(get_storage())
     yield
     # Shutting down (or reloading after a code change): stop background jobs so we can quit now.
     # Their records then say "Interrupted, please start again".

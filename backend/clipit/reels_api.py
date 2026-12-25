@@ -50,6 +50,7 @@ INTERRUPTED = "Interrupted, please start again"
 # Reel records will be public (verify pages), so a failed render saves only this. The details
 # (ffmpeg's error, which names files on the server) go to the server log.
 RENDER_FAILED = "We couldn't cut one of the clips. Try again, or trim it a little."
+SIGN_FAILED = "We couldn't sign your reel. Please try again."
 PLAYS_CHANGED = "Your plays were found again since this page opened. Reload the page and pick again."
 # Reels queued or rendering in THIS server process: reel id -> video id. A reel that says
 # "rendering" but isn't in here was cut off by a restart. The lock makes "is one already being made
@@ -77,9 +78,10 @@ class ReelClip(BaseModel):
     reel_end: float
 
 
-class Reel(BaseModel):
+class PublicReel(BaseModel):
+    """A reel as anyone with its link sees it: never the film's id (that opens the whole game)."""
+
     reel_id: str
-    video_id: str
     status: str
     error: str | None
     progress: float
@@ -92,6 +94,10 @@ class Reel(BaseModel):
     duration: float | None
     title_card_seconds: float
     clips: list[ReelClip]
+
+
+class Reel(PublicReel):
+    video_id: str  # only from the game's own pages (/videos/<id>/reels), which already know it
 
 
 # --- Small helpers ---
@@ -182,6 +188,7 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
         report(fraction * 0.97, message)
         save(progress=round(fraction * 0.97, 3))
 
+    failed = RENDER_FAILED  # what to tell the athlete if something below breaks
     try:
         size, rate = (reel["width"], reel["height"]), Fraction(reel["rate"])
         plans = [ClipPlan(**clip) for clip in reel["plan"]]
@@ -207,19 +214,25 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
         with store.open_write(reel_key(reel_id, "thumb.jpg")) as f:
             f.write(thumb)
         save(
-            status="done", progress=1.0, error=None, duration=round(sum(seconds), 6),
-            title_card_seconds=round(seconds[0], 6), clips=clips,
+            duration=round(sum(seconds), 6), title_card_seconds=round(seconds[0], 6), clips=clips,
             # Where the badge sits, so Milestone 5 can blank it out before comparing frames.
             badge={"x": badge_xy[0], "y": badge_xy[1], "width": badge.size[0], "height": badge.size[1]},
         )  # fmt: skip
+        # Milestone 5: sign the manifest and cut the public source segments BEFORE saying "done".
+        failed = SIGN_FAILED
+        report(0.98, "Signing the reel...")
+        from . import manifest  # imported here: manifest.py imports this file
+
+        manifest.ensure_signed(store, reel_id)
+        save(status="done", progress=1.0, error=None)
         return "Reel ready."
     except jobs.Interrupted:
         save(status="error", error=INTERRUPTED)
         raise
     except Exception:
         logger.exception("Reel %s failed", reel_id)
-        save(status="error", error=RENDER_FAILED)
-        raise FriendlyError(RENDER_FAILED) from None  # the job record gets the friendly text too
+        save(status="error", error=failed)
+        raise FriendlyError(failed) from None  # the job record gets the friendly text too
     finally:
         with _reel_lock:
             _rendering.pop(reel_id, None)
@@ -352,7 +365,7 @@ def list_reels(video_id: str) -> list[dict]:
     return [_load_reel(store, reel_id) for reel_id in reversed(reel_ids) if store.exists(reel_key(reel_id))]
 
 
-@router.get("/reels/{reel_id}", response_model=Reel)
+@router.get("/reels/{reel_id}", response_model=PublicReel)
 def get_reel(reel_id: str) -> dict:
     return _load_reel(get_storage(), reel_id)
 
