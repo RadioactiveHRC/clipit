@@ -154,6 +154,46 @@ def source_key(meta: dict) -> str:
     return f"{video_folder(meta['id'])}/source{extension_of(meta['filename'])}"
 
 
+# --- The two steps `make demo` (clipit/demo) also uses ---
+
+
+def save_film_record(store: Storage, meta: dict, sha256: str, size_bytes: int, info: dict) -> dict:
+    """Write meta.json: which exact file this film is, and its basic facts."""
+    meta = {
+        **meta,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "duration": info["duration"],
+        "fps": info["fps"],
+        "width": info["width"],
+        "height": info["height"],
+        "uploaded_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+    }
+    store.write_json(f"{video_folder(meta['id'])}/meta.json", meta)
+    return meta
+
+
+def people_at(store: Storage, meta: dict, t: float) -> dict:
+    """The frame at t seconds (saved as a picture) plus every person YOLO found in it. Cached per 0.1 s."""
+    t = snap_time(t, meta["duration"])
+    t_ms = round(t * 1000)
+    json_key = f"{video_folder(meta['id'])}/frames/{t_ms}.json"
+    if not store.exists(json_key):
+        with _detect_lock:
+            if not store.exists(json_key):  # another request may have finished it while we waited
+                try:
+                    frame = media.read_frame_at(store.local_path(source_key(meta)), t)
+                except ValueError as exc:
+                    raise HTTPException(400, f"{exc} Try a different time.") from exc
+                # Save the picture first and the JSON last: the JSON is what marks the cache as done.
+                with store.open_write(f"{video_folder(meta['id'])}/frames/{t_ms}.jpg") as f:
+                    f.write(media.encode_jpeg(frame))
+                height, width = frame.shape[:2]
+                boxes = detect.detect_people(frame)
+                store.write_json(json_key, {"t": t, "width": width, "height": height, "boxes": boxes})
+    return store.read_json(json_key)
+
+
 # --- Endpoints ---
 
 
@@ -233,16 +273,7 @@ async def upload_video(request: Request) -> dict:
         store.delete(video_folder(video_id))  # never leave half an upload behind
         raise
 
-    meta.update(
-        sha256=running.hexdigest(),
-        size_bytes=running.size_bytes,
-        duration=info["duration"],
-        fps=info["fps"],
-        width=info["width"],
-        height=info["height"],
-        uploaded_at=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
-    )
-    store.write_json(f"{video_folder(video_id)}/meta.json", meta)
+    meta = save_film_record(store, meta, running.hexdigest(), running.size_bytes, info)
     return {**meta, "selection": None}
 
 
@@ -254,33 +285,14 @@ def get_video(video_id: str) -> dict:
 
 @router.get("/videos/{video_id}/frame", response_model=FrameDetections)
 def get_frame(video_id: str, request: Request, t: float = DEFAULT_FRAME_T) -> dict:
-    """The frame at t seconds plus every person YOLO found in it. Cached per 0.1 s."""
+    """The frame at t seconds plus every person YOLO found in it."""
     meta = load_meta(video_id)
-    store = get_storage()
     if math.isnan(t):
         raise HTTPException(400, "t must be a number of seconds.")
-    t = snap_time(t, meta["duration"])
-    t_ms = round(t * 1000)
-    json_key = f"{video_folder(video_id)}/frames/{t_ms}.json"
-
-    if not store.exists(json_key):
-        with _detect_lock:
-            if not store.exists(json_key):  # another request may have finished it while we waited
-                try:
-                    frame = media.read_frame_at(store.local_path(source_key(meta)), t)
-                except ValueError as exc:
-                    raise HTTPException(400, f"{exc} Try a different time.") from exc
-                # Save the picture first and the JSON last: the JSON is what marks the cache as done.
-                with store.open_write(f"{video_folder(video_id)}/frames/{t_ms}.jpg") as f:
-                    f.write(media.encode_jpeg(frame))
-                height, width = frame.shape[:2]
-                boxes = detect.detect_people(frame)
-                store.write_json(json_key, {"t": t, "width": width, "height": height, "boxes": boxes})
-
-    cached = store.read_json(json_key)
+    found = people_at(get_storage(), meta, t)
     # Built per request (not cached) so the link matches whatever address the browser used.
-    image_url = str(request.url_for("frame_image", video_id=video_id, name=str(t_ms)))
-    return {**cached, "image_url": image_url}
+    image_url = str(request.url_for("frame_image", video_id=video_id, name=str(round(found["t"] * 1000))))
+    return {**found, "image_url": image_url}
 
 
 @router.get("/videos/{video_id}/frames/{name}.jpg")

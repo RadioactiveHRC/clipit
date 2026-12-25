@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, jobs, plays_api, reels_api, scratch, signing, track_api, verify_api, videos
+from . import config, demo_api, jobs, plays_api, reels_api, scratch, signing, track_api, verify_api, videos
 from .errors import PlainCrashes
 from .storage import get_storage
 
@@ -56,3 +56,6 @@ app.include_router(reels_api.router)
 
 # Milestone 5: signed manifests, public verify pages, the public key, and "Check a reel".
 app.include_router(verify_api.router)
+
+# Milestone 6: the ready-made demo game.
+app.include_router(demo_api.router)

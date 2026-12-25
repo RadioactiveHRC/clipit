@@ -192,8 +192,13 @@ don't need to install it separately (a system ffmpeg is used if you have one).
 
 ```bash
 make setup   # creates backend/.venv and installs everything
+make demo    # draws a made-up game and turns it into a signed reel (once, about a minute)
 make dev     # API on http://localhost:8000, website on http://localhost:3000
 ```
+
+`make demo` needs no footage: the game is drawn by code (`backend/clipit/demo/`) and then goes through the same
+steps as a real upload, with the real YOLO model. Because we drew it, we know where every player really was, so
+the script also checks that the tracker followed the right one before it calls the demo ready.
 
 Run every check before committing:
 

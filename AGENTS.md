@@ -22,6 +22,7 @@ The `Status` list in `README.md` says which milestone is done. The next one is a
 | Command | What it does |
 | --- | --- |
 | `make setup` | Makes `backend/.venv` and installs both halves (once) |
+| `make demo` | Draws the demo game and runs it through the whole pipeline (once, about a minute) |
 | `make dev` | API on http://localhost:8000 and website on http://localhost:3000 |
 | `make check` | Lint, tests and a production build. **Run it before every commit** |
 | `cd backend && .venv/bin/pytest -q tests/test_m5_reel_check.py` | One test file |
@@ -47,6 +48,9 @@ The backend (`backend/clipit/`) is a pipeline. Each step saves its result, so th
 | Cut the reel | `overlays.py`, `reel_render.py`, `reels_api.py` | `reels/<id>/reel.mp4`, `reel.json` |
 | Sign it | `fingerprint.py`, `title_card.py`, `manifest.py`, `signing.py` | `manifest.json`, `manifest.sig`, `source-<n>.mp4` |
 | Check a copy | `upload_frames.py`, `reel_check.py`, `reel_walk.py`, `reel_judge.py`, `verify_api.py` | nothing: the upload is deleted |
+
+The demo (`demo/` and `demo_api.py`) draws a made-up game and calls the same functions as the website. It saves
+`demo/demo.json` last, so a half-built demo never shows up.
 
 Shared by all of them: `storage.py` (every file read and write), `jobs.py` (slow work in the background),
 `errors.py`, `scratch.py`, `media.py`.
