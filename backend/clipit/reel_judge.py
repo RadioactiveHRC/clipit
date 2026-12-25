@@ -74,22 +74,6 @@ def pages_of(signed: SignedReel) -> tuple[np.ndarray, list[int]]:
     return pages, [int(start) for start in np.cumsum(lengths)[:-1]]
 
 
-def without_repeats(page: np.ndarray, first_clip_page: int, allowed: float) -> np.ndarray:
-    """A part of a clip shown a second time isn't in the signed reel: only its first showing counts.
-
-    Up to `allowed` pages may repeat (a copy that shows a frame twice).
-    """
-    page, shown_before = page.copy(), np.zeros(int(page.max(initial=0)) + 1, dtype=bool)
-    breaks = np.flatnonzero(np.diff(page) != 1) + 1
-    for stretch in np.split(np.arange(len(page)), breaks):
-        stretch = stretch[page[stretch] >= first_clip_page]  # (NOT_IN_REEL and the title card may repeat)
-        repeated = stretch[shown_before[page[stretch]]]
-        shown_before[page[stretch]] = True
-        if len(repeated) > allowed:
-            page[repeated] = NOT_IN_REEL
-    return page
-
-
 def bits_off(hashes: np.ndarray, page: np.ndarray, pages: np.ndarray, slack: int) -> np.ndarray:
     """For each picture: how many bits it differs from the page it should be (or one of the `slack` pages
     around it, whichever is closest)."""
@@ -98,6 +82,26 @@ def bits_off(hashes: np.ndarray, page: np.ndarray, pages: np.ndarray, slack: int
         near = np.clip(page + offset, 0, len(pages) - 1)
         bits = np.minimum(bits, np.bitwise_count(hashes ^ pages[near]))
     return bits
+
+
+def without_repeats(page: np.ndarray, bits: np.ndarray, first_clip_page: int, allowed: float) -> np.ndarray:
+    """A part of a clip that shows up twice is in the signed reel only once, so only one showing counts:
+    the one that matches better in total (bits: how far off each step is), or the first one if they tie.
+
+    Why not always the first? Added footage of the same spot on the field can look a bit like a clip. If it
+    comes before the real clip, it would take the clip's place and the real one would get the blame.
+    Up to `allowed` pages may repeat (a copy that shows a frame twice).
+    """
+    page, taken = page.copy(), np.zeros(int(page.max(initial=0)) + 1, dtype=bool)
+    breaks = np.flatnonzero(np.diff(page) != 1) + 1
+    stretches = np.split(np.arange(len(page)), breaks)
+    for stretch in sorted(stretches, key=lambda steps: (bits[steps] - MATCH_THRESHOLD).sum()):
+        stretch = stretch[page[stretch] >= first_clip_page]  # (NOT_IN_REEL and the title card may repeat)
+        repeated = stretch[taken[page[stretch]]]
+        taken[page[stretch]] = True
+        if len(repeated) > allowed:
+            page[repeated] = NOT_IN_REEL
+    return page
 
 
 def read_cards(
@@ -125,14 +129,15 @@ def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
     pages, clip_starts = pages_of(signed)
     screen = on_screen(upload.times, upload.duration, upload.gap, fps)
     page, _ = best_walk(hashes[screen], pages, fps)
-    page = without_repeats(page, clip_starts[0], allowed=GLITCH_SECONDS * fps)
+    slack = max(1, int(np.ceil(upload.gap * fps / 2 - 1e-6)))  # a slow copy shows a frame early or late
+    bits = bits_off(hashes[screen], page, pages, slack)
+    page = without_repeats(page, bits, clip_starts[0], allowed=GLITCH_SECONDS * fps)
     likes_card = np.zeros(len(hashes), dtype=bool)  # for each frame: does it look like the title card?
     if signed.title_phash is not None:
         likes_card = np.bitwise_count(hashes ^ np.uint64(signed.title_phash)) <= MATCH_THRESHOLD
         page[(page == NOT_IN_REEL) & likes_card[screen]] = 0  # a still picture may be shown a bit longer
 
     # Compare what is on screen at each step, then every frame of the file at the step it appears in.
-    slack = max(1, int(np.ceil(upload.gap * fps / 2 - 1e-6)))  # a slow copy shows a frame early or late
     steps = np.arange(len(page))
     step_of = np.clip(np.floor(upload.times * fps + 0.1).astype(int), 0, len(page) - 1)  # (0.1: rounding)
     bits = bits_off(hashes[screen], page, pages, slack)

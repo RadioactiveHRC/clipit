@@ -301,3 +301,14 @@ def test_a_bad_signature_is_said_first():
     result = reel_judge.check_upload(upload_of(reel_frames()), make_manifest(), signature_valid=False)
     assert result["verdict"] == "verified" and result["signature_valid"] is False
     assert "signature" in result["summary"] and "can't be trusted" in result["summary"]
+
+
+def test_added_footage_that_looks_like_the_next_clip_is_found_in_the_right_place():
+    """The same pitch a moment later looks a lot like clip 1 (4 bits off), but the real clip 1 looks more
+    like it. The real one counts, even though the look-alike comes first."""
+    look_alike = [nudge(frame, 4) for frame in FILM[215:235]]
+    added = FOREIGN[:7] + look_alike + FOREIGN[7:12]
+    result = check([CARD] * TITLE + FILM[50:100] + added + FILM[200:240])
+    assert result["verdict"] == "altered"
+    assert statuses(result) == ["match", "match"]
+    assert result["unexplained"] == [[8.0, 11.2]]
