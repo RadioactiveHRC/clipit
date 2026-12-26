@@ -11,13 +11,14 @@ from clipit.blur_plan import (
     MAX_PERSON_ROWS,
     MIN_SOFT_ROWS,
     SOFT_ROWS,
+    FramePlan,
     Look,
     head_of,
     make_looks,
     plan_frame,
     shown_times,
 )
-from clipit.blur_render import draw_soft, soften
+from clipit.blur_render import draw_soft
 from tests.test_uneven_films import clock_film, time_shown  # noqa: F401  (clock_film is a fixture)
 
 W, H = 640, 360
@@ -178,6 +179,15 @@ def test_only_the_people_close_to_the_camera_get_the_extra_blur():
     assert contrast(picture, 0.85, 0.75) < 25 < 100 < contrast(picture, 0.3, 0.75)
 
 
+def test_the_extra_blur_has_no_hard_edge():
+    """Sharp-edged boxes that jump around look like a broken video, and draw the eye to those people."""
+    film = np.zeros((H, W, 3), np.uint8)
+    film[:, (np.arange(W) // 16) % 2 == 0] = 255  # upright stripes: only a box's edge can differ up and down
+    parent = (0.4, 0.4, 0.7, 0.8)
+    picture = draw_soft(film, FramePlan(None, close=[parent], close_rows=20)).astype(int)
+    assert np.abs(np.diff(picture, axis=0)).max() < 25  # with a hard edge: over 100
+
+
 def test_nothing_is_sharp_while_the_athlete_is_lost():
     picture = draw_soft(checkerboard(), plan_at(one_look(None, [YOU]), 0.0))
     assert max(contrast(picture, x / 10, y / 10) for x in range(1, 10) for y in range(1, 10)) < 25
@@ -193,7 +203,8 @@ def test_many_soft_frames_dont_add_up_to_a_sharp_one(rows):
     stripes = np.where(xs % round(dot * 1.5) < dot * 0.75, 255, 0).astype(np.uint8)  # finer than two dots
     wide = cv2.cvtColor(stripes, cv2.COLOR_GRAY2BGR)
     middle = (slice(H // 3, 2 * H // 3), slice(W // 3, 2 * W // 3))  # (away from the edges)
-    soft = [soften(wide[:, shift : shift + W].copy(), rows)[middle] for shift in range(dot)]
+    plan = FramePlan(None, close=[(0, 0, 1, 1)] if rows < SOFT_ROWS else [], close_rows=rows)
+    soft = [draw_soft(wide[:, shift : shift + W].copy(), plan)[middle] for shift in range(dot)]
     assert max(int(picture.max()) - int(picture.min()) for picture in soft) <= 6
 
 

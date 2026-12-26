@@ -36,8 +36,20 @@ SMEAR_AT = 4  # smear a copy with 4x as many dots as the soft picture will have
 # --- One frame ---
 
 
-def soften(frame: np.ndarray, rows: int) -> np.ndarray:
-    """The frame as a picture of only `rows` rows of dots, stretched back to its size.
+def draw_soft(frame: np.ndarray, plan: FramePlan) -> np.ndarray:
+    """The frame with everything soft except the athlete."""
+    height, width = frame.shape[:2]
+    dots = _to_dots(frame, SOFT_ROWS)
+    if plan.close:
+        dots = _soften_more(dots, _to_dots(frame, plan.close_rows), plan.close)
+    picture = cv2.resize(dots, (width, height), interpolation=cv2.INTER_LINEAR)
+    if plan.you:
+        cv2.copyTo(frame, _sharp_area(plan, width, height), picture)
+    return picture
+
+
+def _to_dots(frame: np.ndarray, rows: int) -> np.ndarray:
+    """A tiny copy of the frame: only `rows` rows of dots. Stretched back to full size, it looks soft.
 
     Smear, THEN shrink. Only shrinking looks just as soft, but each frame of a moving camera keeps a
     different bit of fine detail, and 70 frames together made jersey numbers readable again. (Smearing a
@@ -47,23 +59,19 @@ def soften(frame: np.ndarray, rows: int) -> np.ndarray:
     rows = min(rows, height)
     columns = max(1, round(width * rows / height))
     small = cv2.resize(frame, (columns * SMEAR_AT, rows * SMEAR_AT), interpolation=cv2.INTER_AREA)
-    smeared = cv2.GaussianBlur(small, (0, 0), SMEAR_AT)  # by one dot of the soft picture
-    dots = cv2.resize(smeared, (columns, rows), interpolation=cv2.INTER_AREA)
-    return cv2.resize(dots, (width, height), interpolation=cv2.INTER_LINEAR)
+    smeared = cv2.GaussianBlur(small, (0, 0), SMEAR_AT)  # by one dot
+    return cv2.resize(smeared, (columns, rows), interpolation=cv2.INTER_AREA)
 
 
-def draw_soft(frame: np.ndarray, plan: FramePlan) -> np.ndarray:
-    """The frame with everything soft except the athlete."""
-    height, width = frame.shape[:2]
-    picture = soften(frame, SOFT_ROWS)
-    if plan.close:
-        area = np.zeros((height, width), np.uint8)
-        for box in plan.close:
-            cv2.rectangle(area, *_corners(box, width, height), 255, -1)
-        cv2.copyTo(soften(frame, plan.close_rows), area, picture)
-    if plan.you:
-        cv2.copyTo(frame, _sharp_area(plan, width, height), picture)
-    return picture
+def _soften_more(dots: np.ndarray, fewer_dots: np.ndarray, areas: list[Box]) -> np.ndarray:
+    """Use the softer picture in these areas. It fades in over a few dots, so you see no edge."""
+    rows, columns = dots.shape[:2]
+    share = np.zeros((rows, columns), np.float32)  # how much of the softer picture each dot gets
+    for area in areas:
+        cv2.rectangle(share, *_corners(area, columns, rows), 1, -1)
+    share = cv2.GaussianBlur(share, (0, 0), 1)[:, :, None]
+    softer = cv2.resize(fewer_dots, (columns, rows), interpolation=cv2.INTER_LINEAR)
+    return np.rint(softer * share + dots * (1 - share)).astype(np.uint8)
 
 
 def _corners(box: Box, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int]]:
