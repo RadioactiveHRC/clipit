@@ -5,7 +5,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, demo_api, jobs, plays_api, reels_api, scratch, signing, track_api, verify_api, videos
+from . import (
+    config,
+    demo_api,
+    jobs,
+    plays_api,
+    reel_files,
+    reels_api,
+    scratch,
+    signing,
+    track_api,
+    verify_api,
+    videos,
+)
 from .errors import PlainCrashes
 from .storage import get_storage
 
@@ -53,6 +65,7 @@ app.include_router(track_api.router)
 # Milestone 4: find the best plays, review them, and make a highlight reel with a title card.
 app.include_router(plays_api.router)
 app.include_router(reels_api.router)
+app.include_router(reel_files.router)
 
 # Milestone 5: signed manifests, public verify pages, the public key, and "Check a reel".
 app.include_router(verify_api.router)

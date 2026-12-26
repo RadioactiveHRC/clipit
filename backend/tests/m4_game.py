@@ -22,7 +22,7 @@ import numpy as np
 from clipit.detection_pass import save_detections
 from clipit.media import ffmpeg_exe
 from tests.tracking_fakes import BLUE, GREEN, RED, jersey
-from tests.videos import draw_player, make_test_video
+from tests.videos import DrawFn, draw_player, make_test_video
 
 SECONDS, FPS, SIZE = 30, 10, (640, 360)
 W, H = 40, 100  # every player's box
@@ -101,7 +101,7 @@ def draw(frame: np.ndarray, index: int, t: float) -> None:
     cv2.circle(frame, ((x1 + x2) // 2, (y1 + y2) // 2), 6, (0, 120, 255), -1)
 
 
-def make_game(path: Path, with_audio: bool = True) -> Path:
+def make_game(path: Path, with_audio: bool = True, draw: DrawFn = draw) -> Path:
     """The 30 s game film. With audio: quiet crowd noise, plus loud roars during LOUD."""
     silent = make_test_video(
         path.with_name(f"silent-{path.name}"), SECONDS, FPS, SIZE, draw=draw, use_ffmpeg=True

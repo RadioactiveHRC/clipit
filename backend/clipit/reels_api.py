@@ -6,6 +6,8 @@ Files:
     reels/<reel_id>/reel.json  the Reel record (status, progress, where every clip came from)
     reels/<reel_id>/reel.mp4   the finished reel
     reels/<reel_id>/thumb.jpg  a still from the middle of the first clip
+    reels/<reel_id>/track.json where the athlete is, for a reel whose public page is blurred
+(reel_files.py sends the videos and pictures to the browser.)
 
 A reel id is 10 random letters and digits (about 3.6 quadrillion possibilities), made with the
 `secrets` module so nobody can guess another athlete's reel: verify pages will be unlisted.
@@ -26,17 +28,17 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
 
 from . import config, jobs, media, overlays, reel_render
 from .audio import has_audio_stream
 from .errors import FriendlyError
 from .player_info import PlayerError, check_player
-from .plays_api import current_spans
+from .plays_api import current_spans, load_plays, track_fingerprint
+from .reel_models import PlayerInfo, PublicReel, Reel
 from .reel_render import ClipPlan
 from .scratch import scratch_dir
 from .storage import Storage, get_storage
+from .track_api import fingerprint
 from .videos import load_meta, source_key, video_folder
 
 router = APIRouter(prefix="/api")
@@ -50,54 +52,15 @@ INTERRUPTED = "Interrupted, please start again"
 # Reel records will be public (verify pages), so a failed render saves only this. The details
 # (ffmpeg's error, which names files on the server) go to the server log.
 RENDER_FAILED = "We couldn't cut one of the clips. Try again, or trim it a little."
+BLUR_FAILED = "We couldn't blur the other players. Please try again."
 SIGN_FAILED = "We couldn't sign your reel. Please try again."
 PLAYS_CHANGED = "Your plays were found again since this page opened. Reload the page and pick again."
+TRACK_CHANGED = "You changed your player or your track since these plays were found. Find plays again first."
 # Reels queued or rendering in THIS server process: reel id -> video id. A reel that says
 # "rendering" but isn't in here was cut off by a restart. The lock makes "is one already being made
 # for this video?" and "reserve it" one step. It is never held while a reel renders.
 _reel_lock = threading.Lock()
 _rendering: dict[str, str] = {}
-
-
-# --- The shared API contract (see the Milestone 4 spec). JSON keys are snake_case. ---
-
-
-class PlayerInfo(BaseModel):
-    name: str
-    number: str
-    position: str
-    grad_year: int | None
-
-
-class ReelClip(BaseModel):
-    index: int
-    play_id: str | None
-    source_start: float
-    source_end: float
-    reel_start: float
-    reel_end: float
-
-
-class PublicReel(BaseModel):
-    """A reel as anyone with its link sees it: never the film's id (that opens the whole game)."""
-
-    reel_id: str
-    status: str
-    error: str | None
-    progress: float
-    created_at: str
-    player: PlayerInfo
-    short_url: str
-    width: int
-    height: int
-    fps: float
-    duration: float | None
-    title_card_seconds: float
-    clips: list[ReelClip]
-
-
-class Reel(PublicReel):
-    video_id: str  # only from the game's own pages (/videos/<id>/reels), which already know it
 
 
 # --- Small helpers ---
@@ -139,7 +102,7 @@ def _player_or_400(raw: object) -> dict:
         raise HTTPException(400, str(exc)) from None
 
 
-def _load_reel(store: Storage, reel_id: str) -> dict:
+def load_reel(store: Storage, reel_id: str) -> dict:
     """The saved reel, or a 404. The id is checked BEFORE storage is touched."""
     if not REEL_ID.fullmatch(reel_id) or not store.exists(reel_key(reel_id)):
         raise HTTPException(404, "Reel not found.")
@@ -151,7 +114,15 @@ def _load_reel(store: Storage, reel_id: str) -> dict:
             # The server stopped (or restarted) while this reel was being made.
             reel.update(status="error", error=INTERRUPTED)
             store.write_json(reel_key(reel_id), reel)
+    reel.setdefault("blur_others", False)  # (reels made before there was a blur)
     return reel
+
+
+def _for_owner(reel: dict) -> dict:
+    """Add the secret address (reel_files.py) under which the owner finds the unblurred reel."""
+    if "original_key" not in reel:
+        return reel
+    return {**reel, "original_url": f"/api/reels/{reel['reel_id']}/original/{reel['original_key']}.mp4"}
 
 
 def _seconds(frames: int, rate: Fraction) -> float:
@@ -184,12 +155,21 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
         reel.update(changes)
         store.write_json(reel_key(reel_id), reel)
 
+    # Cutting takes seconds and blurring up to a minute, so the blur gets most of the progress bar.
+    cut_share = 0.25 if reel["blur_others"] else 0.97
+
     def progress(fraction: float, message: str) -> None:
-        report(fraction * 0.97, message)
-        save(progress=round(fraction * 0.97, 3))
+        report(fraction * cut_share, message)
+        save(progress=round(fraction * cut_share, 3))
+
+    def blur_progress(fraction: float, message: str) -> None:
+        done = cut_share + fraction * (0.97 - cut_share)
+        report(done, message)
+        save(progress=round(done, 3))
 
     failed = RENDER_FAILED  # what to tell the athlete if something below breaks
     try:
+        film = store.local_path(source_key(meta))
         size, rate = (reel["width"], reel["height"]), Fraction(reel["rate"])
         plans = [ClipPlan(**clip) for clip in reel["plan"]]
         with scratch_dir(store, "clipit-reel-") as scratch:  # storage/tmp, cleaned at startup if we crash
@@ -200,7 +180,7 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
             badge_xy = overlays.badge_position(size, badge.size)
             out = folder / "reel.mp4"
             seconds = reel_render.render_reel(
-                store.local_path(source_key(meta)), Fraction(reel["source_rate"]), plans,
+                film, Fraction(reel["source_rate"]), plans,
                 size=size, rate=rate, title_png=folder / "title.png", badge_png=folder / "badge.png",
                 badge_xy=badge_xy, has_audio=reel["has_audio"], folder=folder, out=out, progress=progress,
                 start=reel.get("video_start", 0.0),
@@ -218,11 +198,16 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
             # Where the badge sits, so Milestone 5 can blank it out before comparing frames.
             badge={"x": badge_xy[0], "y": badge_xy[1], "width": badge.size[0], "height": badge.size[1]},
         )  # fmt: skip
-        # Milestone 5: sign the manifest and cut the public source segments BEFORE saying "done".
+        from . import blur_render, manifest  # imported here: these two import this file
+
+        # Milestone 5: cut the public source segments, blur them if asked, and sign the manifest, all
+        # BEFORE saying "done". Until then nobody gets any of these files.
+        if reel["blur_others"]:
+            failed = BLUR_FAILED
+            manifest.cut_source_segments(store, reel)
+            save(sharp_shares=blur_render.make_blurred_copies(store, reel, film, blur_progress))
         failed = SIGN_FAILED
         report(0.98, "Signing the reel...")
-        from . import manifest  # imported here: manifest.py imports this file
-
         manifest.ensure_signed(store, reel_id)
         save(status="done", progress=1.0, error=None)
         return "Reel ready."
@@ -238,7 +223,9 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
             _rendering.pop(reel_id, None)
 
 
-def _plan_reel(store: Storage, meta: dict, reel_id: str, player: dict, spans: list[dict]) -> dict:
+def _plan_reel(
+    store: Storage, meta: dict, reel_id: str, player: dict, spans: list[dict], blur_others: bool
+) -> dict:
     """Everything the render job needs, decided up front, saved as the reel's first reel.json."""
     source = store.local_path(source_key(meta))
     source_rate, frame_count = reel_render.read_rate(source)
@@ -275,6 +262,8 @@ def _plan_reel(store: Storage, meta: dict, reel_id: str, player: dict, spans: li
         "title_card_seconds": round(title_seconds, 6),
         "clips": clips,
         "plan": plan_rows,
+        "blur_others": blur_others,
+        **({"original_key": secrets.token_urlsafe(16)} if blur_others else {}),
     }
 
 
@@ -318,7 +307,22 @@ def _check_play_ids(raw: object, plays: dict[str, dict]) -> list[dict]:
     return chosen
 
 
-@router.post("/videos/{video_id}/reels", status_code=202, response_model=Reel)
+def _track_behind(store: Storage, video_id: str) -> bytes:
+    """The track these plays were found with, or a 400 if it follows somebody else by now.
+
+    The blur keeps whoever the track follows sharp. Without this check, picking a teammate and then going
+    back to your own plays would make a page with your name on it that shows them.
+    """
+    raw = store.read_bytes(f"{video_folder(video_id)}/track.json")
+    if not load_plays(store, video_id)["track"] == track_fingerprint(store, video_id) == fingerprint(raw):
+        raise HTTPException(400, TRACK_CHANGED)
+    return raw
+
+
+# (exclude_unset: original_url and sharp_shares are only there for a blurred reel.)
+@router.post(
+    "/videos/{video_id}/reels", status_code=202, response_model=Reel, response_model_exclude_unset=True
+)
 def create_reel(video_id: str, body: Annotated[Any, Body()]) -> dict:
     """Start making a reel from these plays, in this order. Also saves the player info."""
     meta = load_meta(video_id)
@@ -326,6 +330,9 @@ def create_reel(video_id: str, body: Annotated[Any, Body()]) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(400, "Send {player, play_ids}.")
     player = _player_or_400(body.get("player"))
+    blur_others = body.get("blur_others", False)
+    if not isinstance(blur_others, bool):
+        raise HTTPException(400, "blur_others must be true or false.")
     try:
         found_at, plays = current_spans(store, video_id)
     except HTTPException:
@@ -335,13 +342,17 @@ def create_reel(video_id: str, body: Annotated[Any, Body()]) -> dict:
     if body.get("plays_created_at", found_at) != found_at:
         raise HTTPException(400, PLAYS_CHANGED)
     spans = _check_play_ids(body.get("play_ids"), plays)
+    track = _track_behind(store, video_id) if blur_others else None
     reel_id = new_reel_id(store)
-    reel = _plan_reel(store, meta, reel_id, player, spans)
+    reel = _plan_reel(store, meta, reel_id, player, spans, blur_others)
     with _reel_lock:
         if video_id in _rendering.values() or jobs.is_active(video_id, "reel"):
             raise HTTPException(409, "Another reel for this game is still being made. Try again soon.")
         _rendering[reel_id] = video_id
         store.write_json(player_key(video_id), player)
+        if track is not None:  # a copy, because the reel may wait in line while the track changes
+            with store.open_write(reel_key(reel_id, "track.json")) as f:
+                f.write(track)
         store.write_json(reel_key(reel_id), reel)
         known = store.read_json(index_key(video_id))["reel_ids"] if store.exists(index_key(video_id)) else []
         store.write_json(index_key(video_id), {"reel_ids": [*known, reel_id]})
@@ -351,10 +362,10 @@ def create_reel(video_id: str, body: Annotated[Any, Body()]) -> dict:
         with _reel_lock:
             _rendering.pop(reel_id, None)
         raise
-    return store.read_json(reel_key(reel_id))  # (in tests, the job has already finished here)
+    return _for_owner(store.read_json(reel_key(reel_id)))  # (in tests, the job has already finished here)
 
 
-@router.get("/videos/{video_id}/reels", response_model=list[Reel])
+@router.get("/videos/{video_id}/reels", response_model=list[Reel], response_model_exclude_unset=True)
 def list_reels(video_id: str) -> list[dict]:
     """This video's reels, newest first (for "Your reels")."""
     load_meta(video_id)
@@ -362,37 +373,10 @@ def list_reels(video_id: str) -> list[dict]:
     if not store.exists(index_key(video_id)):
         return []
     reel_ids = store.read_json(index_key(video_id))["reel_ids"]
-    return [_load_reel(store, reel_id) for reel_id in reversed(reel_ids) if store.exists(reel_key(reel_id))]
+    saved = [load_reel(store, reel_id) for reel_id in reversed(reel_ids) if store.exists(reel_key(reel_id))]
+    return [_for_owner(reel) for reel in saved]
 
 
 @router.get("/reels/{reel_id}", response_model=PublicReel)
 def get_reel(reel_id: str) -> dict:
-    return _load_reel(get_storage(), reel_id)
-
-
-def _finished_file(reel_id: str, name: str) -> Path:
-    store = get_storage()
-    reel = _load_reel(store, reel_id)
-    if reel["status"] != "done" or not store.exists(reel_key(reel_id, name)):
-        raise HTTPException(404, "This reel isn't ready yet.")
-    return store.local_path(reel_key(reel_id, name))
-
-
-@router.get("/reels/{reel_id}/reel.mp4")
-def get_reel_video(reel_id: str, download: bool = False) -> FileResponse:
-    """The reel. FileResponse answers Range requests (206), so <video> can seek.
-
-    ?download=1 asks the browser to SAVE it as clipit-reel-<id>.mp4. (The website and the API are on
-    different addresses, and browsers ignore a link's `download` attribute across addresses.)
-    """
-    return FileResponse(
-        _finished_file(reel_id, "reel.mp4"),
-        media_type="video/mp4",
-        filename=f"clipit-reel-{reel_id}.mp4",  # safe: reel_id is 10 checked letters and digits
-        content_disposition_type="attachment" if download else "inline",
-    )
-
-
-@router.get("/reels/{reel_id}/thumb.jpg")
-def get_reel_thumb(reel_id: str) -> FileResponse:
-    return FileResponse(_finished_file(reel_id, "thumb.jpg"), media_type="image/jpeg")
+    return load_reel(get_storage(), reel_id)

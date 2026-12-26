@@ -17,7 +17,7 @@ from clipit.blur_plan import (
     plan_frame,
     shown_times,
 )
-from clipit.blur_render import draw_soft
+from clipit.blur_render import draw_soft, soften
 from tests.test_uneven_films import clock_film, time_shown  # noqa: F401  (clock_film is a fixture)
 
 W, H = 640, 360
@@ -29,8 +29,13 @@ def plan_at(looks: list[Look], t: float):
     return plan_frame(looks, [look.t for look in looks], t)
 
 
+def look(t: float, you, others=()) -> Look:
+    """A moment with nobody close to the camera."""
+    return Look(t, you, list(others), close=[], biggest=0.3)
+
+
 def one_look(you, others=()) -> list[Look]:
-    return [Look(0.0, you, list(others), biggest=0.3)]
+    return [look(0.0, you, others)]
 
 
 def checkerboard(width: int = W, height: int = H, square: int = 3) -> np.ndarray:
@@ -59,7 +64,7 @@ def is_sharp(picture: np.ndarray, film: np.ndarray, x: float, y: float) -> bool:
 
 
 def test_the_athletes_box_moves_smoothly_between_two_looks():
-    looks = [Look(1.0, (0.10, 0.2, 0.20, 0.6), [], 0), Look(1.1, (0.14, 0.2, 0.24, 0.6), [], 0)]
+    looks = [look(1.0, (0.10, 0.2, 0.20, 0.6), []), look(1.1, (0.14, 0.2, 0.24, 0.6), [])]
     assert plan_at(looks, 1.0).you == pytest.approx((0.10, 0.2, 0.20, 0.6))
     assert plan_at(looks, 1.025).you == pytest.approx((0.11, 0.2, 0.21, 0.6))
     assert plan_at(looks, 1.075).you == pytest.approx((0.13, 0.2, 0.23, 0.6))
@@ -67,10 +72,10 @@ def test_the_athletes_box_moves_smoothly_between_two_looks():
 
 def test_nobody_is_sharp_while_the_athlete_is_lost():
     looks = [
-        Look(1.0, YOU, [], 0),
-        Look(1.1, None, [YOU], 0),
-        Look(1.2, None, [YOU], 0),
-        Look(1.3, YOU, [], 0),
+        look(1.0, YOU, []),
+        look(1.1, None, [YOU]),
+        look(1.2, None, [YOU]),
+        look(1.3, YOU, []),
     ]
     assert plan_at(looks, 1.04).you == YOU  # closest to a look where we knew
     assert plan_at(looks, 1.1).you is None
@@ -81,14 +86,14 @@ def test_nobody_is_sharp_while_the_athlete_is_lost():
 def test_the_sharp_oval_never_slides_across_other_people():
     """The tracker lost you and found you somewhere else: jump there, don't glide over whoever is between."""
     here, there = (0.1, 0.3, 0.2, 0.7), (0.7, 0.3, 0.8, 0.7)
-    looks = [Look(1.0, here, [], 0), Look(1.1, there, [], 0)]
+    looks = [look(1.0, here, []), look(1.1, there, [])]
     assert plan_at(looks, 1.04).you == here
     assert plan_at(looks, 1.06).you == there
 
 
 def test_a_long_hole_in_the_looks_means_we_dont_know():
     """A phone film can skip a second. By then the athlete is somewhere else."""
-    looks = [Look(1.0, YOU, [], 0), Look(2.0, YOU, [], 0)]
+    looks = [look(1.0, YOU, []), look(2.0, YOU, [])]
     assert plan_at(looks, 1.1).you == YOU
     assert plan_at(looks, 1.5).you is None
     assert plan_at(looks, 9.0).you is None  # long after the last look
@@ -118,14 +123,16 @@ def test_a_track_and_detections_that_dont_belong_together_are_refused():
         make_looks(detections_of([], []), [{"box": None}])
 
 
-def test_somebody_close_to_the_camera_makes_the_picture_softer():
-    looks = [Look(n / 10, YOU, [], biggest=0.8 if n == 20 else 0.2) for n in range(41)]
-    assert plan_at(looks, 0.5).rows == SOFT_ROWS
+def test_somebody_close_to_the_camera_gets_an_extra_strong_blur():
+    small, big = [150, 30, 160, 55], [20, 10, 50, 90]  # 25 and 80 of the film's 100 rows tall
+    frames = [[small, big] if n == 20 else [small] for n in range(41)]
+    looks = make_looks(detections_of(*frames), [{"box": None}] * 41)
+    assert plan_at(looks, 0.5).close == [] and plan_at(looks, 3.5).close == []
     for t in (1.6, 2.0, 2.4):  # half a second around the one look that saw them, in case YOLO blinks
-        assert 0.8 * plan_at(looks, t).rows <= MAX_PERSON_ROWS
-    assert plan_at(looks, 3.5).rows == SOFT_ROWS
-    # Not softer than this, or the checker couldn't recognize a copy of the blurred page any more.
-    assert plan_at([Look(0.0, None, [], biggest=2.5)], 0.0).rows == MIN_SOFT_ROWS
+        plan = plan_at(looks, t)
+        assert 0.8 * plan.close_rows <= MAX_PERSON_ROWS
+        ((x1, y1, x2, y2),) = plan.close
+        assert x1 < 0.10 and y1 < 0.10 and x2 > 0.25 and y2 > 0.90  # a bit bigger than their box
 
 
 def test_a_spectator_cut_off_at_the_shoulders_counts_as_close():
@@ -133,8 +140,14 @@ def test_a_spectator_cut_off_at_the_shoulders_counts_as_close():
     Going by its height, ClipIt took them for a small player and left their face recognizable."""
     standing, front_row = [10, 10, 20, 35], [100, 75, 130, 100]  # both boxes are 25 rows tall
     small, close = make_looks(detections_of([standing], [front_row]), [{"box": None}, {"box": None}])
-    assert small.biggest == pytest.approx(0.25)
-    assert close.biggest == pytest.approx(0.75)
+    assert small.biggest == pytest.approx(0.25) and not small.close
+    assert close.biggest == pytest.approx(0.75) and len(close.close) == 1
+
+
+def test_the_extra_blur_has_a_limit():
+    """Softer than this, and the checker couldn't recognize a copy of the blurred reel any more."""
+    looks = make_looks(detections_of([[0, 0, 200, 100]]), [{"box": None}])  # one person fills the picture
+    assert looks[0].biggest == 5.0 and plan_at(looks, 0.0).close_rows == MIN_SOFT_ROWS
 
 
 # --- The picture ---
@@ -155,6 +168,16 @@ def test_a_person_nobody_detected_is_soft_too():
     assert contrast(picture, 0.85, 0.35) < 25
 
 
+def test_only_the_people_close_to_the_camera_get_the_extra_blur():
+    """One parent in the front row shouldn't make the whole play impossible to follow."""
+    film = np.zeros((H, W, 3), np.uint8)
+    film[:, (np.arange(W) // 16) % 2 == 0] = 255  # stripes wide enough to survive the normal blur
+    parent = (0.7, 0.5, 1.0, 1.0)
+    plan = plan_at([Look(0.0, None, [parent], close=[parent], biggest=1.4)], 0.0)
+    picture = draw_soft(film, plan)
+    assert contrast(picture, 0.85, 0.75) < 25 < 100 < contrast(picture, 0.3, 0.75)
+
+
 def test_nothing_is_sharp_while_the_athlete_is_lost():
     picture = draw_soft(checkerboard(), plan_at(one_look(None, [YOU]), 0.0))
     assert max(contrast(picture, x / 10, y / 10) for x in range(1, 10) for y in range(1, 10)) < 25
@@ -169,10 +192,8 @@ def test_many_soft_frames_dont_add_up_to_a_sharp_one(rows):
     ys, xs = np.mgrid[0:H, 0 : W + dot]
     stripes = np.where(xs % round(dot * 1.5) < dot * 0.75, 255, 0).astype(np.uint8)  # finer than two dots
     wide = cv2.cvtColor(stripes, cv2.COLOR_GRAY2BGR)
-    plan = plan_at(one_look(None), 0.0)
-    plan.rows = rows
     middle = (slice(H // 3, 2 * H // 3), slice(W // 3, 2 * W // 3))  # (away from the edges)
-    soft = [draw_soft(wide[:, shift : shift + W].copy(), plan)[middle] for shift in range(dot)]
+    soft = [soften(wide[:, shift : shift + W].copy(), rows)[middle] for shift in range(dot)]
     assert max(int(picture.max()) - int(picture.min()) for picture in soft) <= 6
 
 

@@ -8,7 +8,8 @@
 
 Verify pages are unlisted: nothing here lists reels, and every reel id is checked (10 letters and
 digits) before storage is touched. The game film's own id is never shown, because it would unlock the
-whole game (/api/videos/<id>/source): only the clips' stretches of film are public.
+whole game (/api/videos/<id>/source): only the clips' stretches of film are public. If the athlete asked
+for it, those are blurred copies (blur_render.py), but the signed record is still about the real film.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from python_multipart.exceptions import FormParserError
 from . import manifest as manifests
 from . import reel_check, signing
 from .hashing import CHUNK_SIZE, RunningHash
+from .reel_files import public_name
 from .reels_api import REEL_ID, reel_key
 from .scratch import scratch_dir
 from .storage import Storage, get_storage
@@ -78,6 +80,10 @@ def _signed(store: Storage, reel_id: str) -> tuple[dict, str]:
     except Exception:
         logger.exception("Could not sign reel %s", reel_id)
         raise HTTPException(500, "We couldn't prepare this verify page. Please try again.") from None
+
+
+def _is_blurred(store: Storage, reel_id: str) -> bool:
+    return bool(store.read_json(reel_key(reel_id)).get("blur_others"))
 
 
 def _public_key(store: Storage) -> Ed25519PublicKey:
@@ -139,6 +145,7 @@ def verify_reel(reel_id: str) -> dict:
         "manifest": manifest,
         "reel_video_url": f"/api/reels/{reel_id}/reel.mp4",
         "clips": _clip_rows(reel_id, manifest),
+        "blur_others": _is_blurred(store, reel_id),  # not signed: it's about this page, not about the film
     }
 
 
@@ -149,7 +156,7 @@ def source_segment(reel_id: str, index: str) -> FileResponse:
     if not REEL_ID.fullmatch(reel_id) or not CLIP_INDEX.fullmatch(index):
         raise HTTPException(404, "Clip not found.")
     _signed(store, reel_id)  # (cuts the segments too, for a reel made before Milestone 5)
-    key = manifests.segment_key(reel_id, int(index))
+    key = reel_key(reel_id, public_name(store.read_json(reel_key(reel_id)), f"source-{index}.mp4"))
     if not store.exists(key):
         raise HTTPException(404, "Clip not found.")
     return FileResponse(store.local_path(key), media_type="video/mp4")
@@ -266,6 +273,18 @@ def _signed_at(reel: Path) -> float:
         return 0.0
 
 
+def _gives_away_a_blurred_reel(store: Storage, found: dict, reels: list[dict]) -> bool:
+    """Is this an UNBLURRED reel of a game that also has a blurred one?
+
+    A blurred clip fits every reel with that play in it. So without this, checking a clip from a blurred
+    page could answer with the link of another reel, where everybody is sharp.
+    """
+    if _is_blurred(store, found["reel_id"]):
+        return False
+    same_game = [reel for reel in reels if reel["source"]["sha256"] == found["source"]["sha256"]]
+    return any(_is_blurred(store, reel["reel_id"]) for reel in same_game)
+
+
 def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
     """The slow part of /api/check (decoding and comparing frames), run on a worker thread.
 
@@ -280,7 +299,10 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
             named = [(manifest, _signature_valid(reel_id, manifest, signature, public))]
             return reel_check.check_file(path, named, sha256=sha256, chosen=True)[1]
         candidates = [(m, signing.verify_manifest(m, sig, public)) for m, sig in _newest_signed(store)]
-        return reel_check.check_file(path, candidates, sha256=sha256)[1]
+        found, result = reel_check.check_file(path, candidates, sha256=sha256)
+        if found and _gives_away_a_blurred_reel(store, found, [manifest for manifest, _ in candidates]):
+            result["reel_id"] = None  # the answer stays, the link goes
+        return result
     except reel_check.UnreadableVideo:
         raise HTTPException(400, UNREADABLE) from None
     except reel_check.VideoTooLong:

@@ -1,50 +1,196 @@
-"""Draw the blurred copies that a public verify page shows (blur_plan.py decides what stays sharp)."""
+"""Make the blurred copies that a public verify page shows (blur_plan.py decides what stays sharp).
+
+For a reel with "blur_others" we save these next to the normal files:
+    reels/<id>/blurred-source-<n>.mp4  clip n's stretch of the film: soft, except the athlete
+    reels/<id>/blurred-reel.mp4        the finished reel, with its clips softened the same way
+    reels/<id>/blurred-thumb.jpg       a still from it
+
+The signed manifest and "Check a reel" don't use these: they stay with the unblurred film.
+"""
 
 from __future__ import annotations
+
+import shutil
+import subprocess
+from collections.abc import Callable
+from fractions import Fraction
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .blur_plan import FramePlan, head_of
+from . import media, overlays
+from .blur_plan import SOFT_ROWS, FramePlan, Look, head_of, make_looks, plan_frame, shown_times
+from .detection_pass import load_detections
 from .geometry import Box
+from .reel_files import public_name
+from .reel_render import VIDEO_SETTINGS, Progress
+from .reels_api import reel_key
+from .scratch import scratch_dir
+from .storage import Storage
 
 OVAL = 0.55  # the sharp oval reaches this far from the middle of the athlete's box (0.5 = just to its sides)
 SMEAR_AT = 4  # smear a copy with 4x as many dots as the soft picture will have
 
 
-def draw_soft(frame: np.ndarray, plan: FramePlan) -> np.ndarray:
-    """The frame with everything soft except the athlete."""
+# --- One frame ---
+
+
+def soften(frame: np.ndarray, rows: int) -> np.ndarray:
+    """The frame as a picture of only `rows` rows of dots, stretched back to its size.
+
+    Smear, THEN shrink. Only shrinking looks just as soft, but each frame of a moving camera keeps a
+    different bit of fine detail, and 70 frames together made jersey numbers readable again. (Smearing a
+    copy that is already smaller gives the same picture and is much faster.)
+    """
     height, width = frame.shape[:2]
-    rows = min(plan.rows, height)
+    rows = min(rows, height)
     columns = max(1, round(width * rows / height))
-    # Smear, THEN shrink to a few dots. Only shrinking looks just as soft, but each frame of a moving
-    # camera keeps a different bit of fine detail, and 70 frames together made jersey numbers readable.
-    # (Smearing a copy that is already smaller gives the same picture and is much faster.)
     small = cv2.resize(frame, (columns * SMEAR_AT, rows * SMEAR_AT), interpolation=cv2.INTER_AREA)
     smeared = cv2.GaussianBlur(small, (0, 0), SMEAR_AT)  # by one dot of the soft picture
     dots = cv2.resize(smeared, (columns, rows), interpolation=cv2.INTER_AREA)
-    soft = cv2.resize(dots, (width, height), interpolation=cv2.INTER_LINEAR)
-    if plan.you is None:
-        return soft
-    return cv2.copyTo(frame, _sharp_area(plan, width, height), soft)
+    return cv2.resize(dots, (width, height), interpolation=cv2.INTER_LINEAR)
+
+
+def draw_soft(frame: np.ndarray, plan: FramePlan) -> np.ndarray:
+    """The frame with everything soft except the athlete."""
+    height, width = frame.shape[:2]
+    picture = soften(frame, SOFT_ROWS)
+    if plan.close:
+        area = np.zeros((height, width), np.uint8)
+        for box in plan.close:
+            cv2.rectangle(area, *_corners(box, width, height), 255, -1)
+        cv2.copyTo(soften(frame, plan.close_rows), area, picture)
+    if plan.you:
+        cv2.copyTo(frame, _sharp_area(plan, width, height), picture)
+    return picture
+
+
+def _corners(box: Box, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int]]:
+    """A box's top left and bottom right corner in pixels, inside the picture."""
+    x1, x2 = (min(max(round(x * width), 0), width) for x in (box[0], box[2]))
+    y1, y2 = (min(max(round(y * height), 0), height) for y in (box[1], box[3]))
+    return (x1, y1), (x2, y2)
 
 
 def _sharp_area(plan: FramePlan, width: int, height: int) -> np.ndarray:
     """A black picture with white where the athlete stays sharp."""
-
-    def corners(box: Box) -> tuple[tuple[int, int], tuple[int, int]]:
-        x1, y1, x2, y2 = box
-        return (round(x1 * width), round(y1 * height)), (round(x2 * width), round(y2 * height))
-
-    (x1, y1), (x2, y2) = corners(plan.you)
+    x1, y1, x2, y2 = plan.you
     oval = np.zeros((height, width), np.uint8)
-    middle = ((x1 + x2) // 2, (y1 + y2) // 2)
-    cv2.ellipse(oval, middle, (round(OVAL * (x2 - x1)), round(OVAL * (y2 - y1))), 0, 0, 360, 255, -1)
+    middle = (round((x1 + x2) / 2 * width), round((y1 + y2) / 2 * height))
+    reach = (round(OVAL * (x2 - x1) * width), round(OVAL * (y2 - y1) * height))
+    cv2.ellipse(oval, middle, reach, 0, 0, 360, 255, -1)
     sharp = oval.copy()
     for head in plan.heads:
-        cv2.rectangle(sharp, *corners(head), 0, -1)
+        cv2.rectangle(sharp, *_corners(head, width, height), 0, -1)
     # Two heads can overlap (a defender right behind you). Then yours wins, or you would have no face.
-    (x1, y1), (x2, y2) = corners(head_of(plan.you))
-    x1, y1 = max(x1, 0), max(y1, 0)  # (a negative index would count from the other side)
+    (x1, y1), (x2, y2) = _corners(head_of(plan.you), width, height)
     sharp[y1:y2, x1:x2] = oval[y1:y2, x1:x2]
     return sharp
+
+
+def _stamp(frame: np.ndarray, badge: np.ndarray, x: int, y: int) -> None:
+    """Draw the badge (blue, green, red, how solid) onto the frame: softening the reel smeared it too."""
+    height, width = badge.shape[:2]
+    corner = frame[y : y + height, x : x + width]
+    solid = badge[:, :, 3:] / 255
+    corner[:] = np.rint(badge[:, :, :3] * solid + corner * (1 - solid))
+
+
+# --- One video ---
+
+
+def _blur_video(
+    source: Path,
+    plans: list[FramePlan | None],
+    rate: Fraction,
+    out: Path,
+    each_frame: Callable[[], None],
+    badge: tuple[np.ndarray, int, int] | None = None,
+) -> None:
+    """Copy a video: frame k drawn the way plans[k] says (None = leave it alone), the sound as it is."""
+    cap = cv2.VideoCapture(str(source))
+    width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    command = [
+        media.ffmpeg_exe(), "-y", "-v", "error",
+        "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", str(rate), "-i", "-",
+        "-i", str(source), "-map", "0:v", "-map", "1:a",
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", *VIDEO_SETTINGS,
+        "-c:a", "copy", "-movflags", "+faststart", str(out),
+    ]  # fmt: skip
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for plan in plans:
+            ok, frame = cap.read()
+            if not ok:
+                raise ValueError("The video has fewer frames than planned.")
+            if plan is not None:
+                frame = draw_soft(frame, plan)
+                if badge is not None:
+                    _stamp(frame, *badge)
+            process.stdin.write(frame.tobytes())
+            each_frame()
+        if cap.grab():  # then the plans may be for other frames: don't guess, don't publish it
+            raise ValueError("The video has more frames than planned.")
+    except BrokenPipeError:
+        pass  # ffmpeg stopped early; its own error message is reported below
+    except BaseException:
+        process.kill()  # don't leave ffmpeg running, waiting for frames that will never come
+        process.wait()
+        raise
+    finally:
+        cap.release()
+    _, errors = process.communicate()  # closes ffmpeg's input and waits for it to finish
+    if process.returncode != 0:
+        raise RuntimeError(
+            f"ffmpeg could not blur the video: {errors.decode(errors='replace').strip()[-800:]}"
+        )
+
+
+# --- One reel ---
+
+
+def _clip_plans(film: Path, reel: dict, clip: dict, looks: list[Look], times: list[float]) -> list[FramePlan]:
+    """How to draw every frame of one clip."""
+    half_a_picture = 0.5 / float(Fraction(reel["source_rate"]))  # (where render_clip starts cutting, too)
+    seconds = float(clip["out_frames"] / Fraction(reel["rate"]))
+    pictures = media.picture_times(film, clip["source_start"] - half_a_picture, seconds)
+    shown = shown_times(pictures, clip["out_frames"], Fraction(reel["rate"]))
+    return [plan_frame(looks, times, t) for t in shown]
+
+
+def make_blurred_copies(store: Storage, reel: dict, film: Path, progress: Progress) -> list[float]:
+    """Save the blurred files. Returns the share of each clip in which the athlete is sharp."""
+    reel_id, rate = reel["reel_id"], Fraction(reel["rate"])
+    track = store.read_json(reel_key(reel_id, "track.json"))  # the reel's own copy: see create_reel
+    looks = make_looks(load_detections(store, reel["video_id"]), track["points"])
+    times = [look.t for look in looks]
+    clips = [_clip_plans(film, reel, clip, looks, times) for clip in reel["plan"]]
+    title = [None] * round(reel["title_card_seconds"] * rate)
+    whole_reel = [*title, *(plan for clip in clips for plan in clip)]
+    total, drawn = len(whole_reel) + sum(len(clip) for clip in clips), 0
+
+    def each_frame() -> None:
+        nonlocal drawn
+        drawn += 1
+        if drawn % 30 == 0 or drawn == total:
+            progress(drawn / total, "Blurring everyone else for the public page...")
+
+    with scratch_dir(store, "clipit-blur-") as folder:
+
+        def blur(name: str, plans: list[FramePlan | None], badge=None) -> Path:
+            out = folder / name
+            _blur_video(store.local_path(reel_key(reel_id, name)), plans, rate, out, each_frame, badge)
+            with out.open("rb") as src, store.open_write(reel_key(reel_id, public_name(reel, name))) as dst:
+                shutil.copyfileobj(src, dst)
+            return out
+
+        for index, plans in enumerate(clips):
+            blur(f"source-{index}.mp4", plans).unlink()
+        badge = overlays.badge((reel["width"], reel["height"]), reel["short_url"])
+        pixels = cv2.cvtColor(np.array(badge), cv2.COLOR_RGBA2BGRA)
+        out = blur("reel.mp4", whole_reel, (pixels, reel["badge"]["x"], reel["badge"]["y"]))
+        middle = (reel["clips"][0]["reel_start"] + reel["clips"][0]["reel_end"]) / 2
+        with store.open_write(reel_key(reel_id, public_name(reel, "thumb.jpg"))) as f:
+            f.write(media.encode_jpeg(media.read_frame_at(out, middle), quality=85))
+    return [round(sum(plan.you is not None for plan in clip) / len(clip), 3) for clip in clips]

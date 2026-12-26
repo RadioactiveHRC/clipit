@@ -19,13 +19,15 @@ from fractions import Fraction
 from .geometry import Box, blend, iou, nearest_frame_index
 
 SOFT_ROWS = 72  # the soft picture has only this many rows of dots: a player's head is 2 or 3 dots tall
-# Somebody close to the camera is bigger, so then the picture gets softer still. A head is about 1/7 of
-# a standing person, so 28 dots for the person is 4 for the head.
+# That is enough for somebody up to 28 dots tall (a head is 1/7 of a standing person, so 4 dots). People
+# closer to the camera get an extra strong blur on top, which brings them down to 28 dots too...
 MAX_PERSON_ROWS = 28
-# ...but never softer than this: at 20 rows "Check a reel" still recognizes a copy of the blurred reel (at
-# most 4 of a frame's 64 fingerprint bits changed on real film), at 10 rows it didn't (up to 18).
+# ...but never fewer rows than this: with 20, "Check a reel" still recognizes a copy of the blurred reel (at
+# most 4 of a frame's 64 fingerprint bits changed on real film), with 10 it didn't (up to 18).
 MIN_SOFT_ROWS = 20
+CLOSE_PADDING = 0.15  # the extra blur reaches this much further than the person's box, on every side
 STANDING_SHAPE = 2.5  # a standing person is about this many times as tall as they are wide
+HEAD_PADDING = 0.2  # the same for the heads we hide next to the athlete
 NEARBY_SECONDS = 0.5  # how far around a moment we look for people close to the camera (YOLO blinks)
 SAME_PERSON_MIN_IOU = 0.5  # the detection that overlaps the athlete's box this much IS the athlete
 MAX_LOOK_AWAY_SECONDS = 0.2  # no look at the film this close: we don't know where the athlete is
@@ -37,7 +39,8 @@ class Look:
 
     t: float
     you: Box | None  # None when the tracker lost the athlete
-    others: list[Box]
+    others: list[Box]  # everybody else
+    close: list[Box]  # those of them who are so close to the camera that they need the extra blur
     biggest: float  # how tall the biggest of the others is (or would be, standing): 1 = the whole picture
 
 
@@ -45,23 +48,38 @@ class Look:
 class FramePlan:
     """How to draw one frame."""
 
-    rows: int  # shrink the picture to this many rows, then stretch it back
     you: Box | None  # the sharp part is an oval around this box
     heads: list[Box] = field(default_factory=list)  # other people's heads: soft even inside the oval
+    close: list[Box] = field(default_factory=list)  # the areas that get the extra strong blur...
+    close_rows: int = SOFT_ROWS  # ...and how strong it is
 
 
 def make_looks(detections: dict, points: list[dict]) -> list[Look]:
     """Put detections.json.gz (everybody) and track.json (the athlete) together, look by look."""
     width, height = detections["width"], detections["height"]
+
+    def fraction(box: Box) -> Box:
+        return (box[0] / width, box[1] / height, box[2] / width, box[3] / height)
+
     looks = []
     for frame, point in zip(detections["frames"], points, strict=True):
         you = tuple(point["box"]) if point["box"] else None
         others = _without(you, [tuple(person["box"]) for person in frame["people"]])
-        biggest = max((_standing_height(box) for box in others), default=0.0) / height
-        fractions = [(x1 / width, y1 / height, x2 / width, y2 / height) for x1, y1, x2, y2 in others]
-        if you:
-            you = (you[0] / width, you[1] / height, you[2] / width, you[3] / height)
-        looks.append(Look(frame["t"], you, fractions, biggest))
+        tall = [_standing_height(box) / height for box in others]
+        close = [
+            pad(fraction(box), CLOSE_PADDING)
+            for box, size in zip(others, tall, strict=True)
+            if size * SOFT_ROWS > MAX_PERSON_ROWS
+        ]
+        looks.append(
+            Look(
+                frame["t"],
+                you and fraction(you),
+                [fraction(box) for box in others],
+                close,
+                max(tall, default=0),
+            )
+        )
     return looks
 
 
@@ -84,21 +102,31 @@ def _standing_height(box: Box) -> float:
     return max(y2 - y1, STANDING_SHAPE * (x2 - x1))
 
 
-def head_of(box: Box, padding: float = 0.0) -> Box:
+def pad(box: Box, share: float) -> Box:
+    """The box, made bigger on every side by a share of its size."""
+    x1, y1, x2, y2 = box
+    dx, dy = share * (x2 - x1), share * (y2 - y1)
+    return (x1 - dx, y1 - dy, x2 + dx, y2 + dy)
+
+
+def head_of(box: Box) -> Box:
     """Where a standing person's head is: the top fifth of their box, in the middle."""
     x1, y1, x2, y2 = box
     width, height = x2 - x1, y2 - y1
-    side = (0.2 - padding) * width
-    return (x1 + side, y1 - padding * height, x2 - side, y1 + (0.2 + padding) * height)
+    return (x1 + 0.2 * width, y1, x2 - 0.2 * width, y1 + 0.2 * height)
 
 
-def soft_rows(looks: list[Look], times: list[float], t: float) -> int:
-    """How soft the picture is at t: soft enough for the biggest person near that moment."""
+def close_people(looks: list[Look], times: list[float], t: float) -> tuple[list[Box], int]:
+    """Where the picture needs the extra strong blur at t, and how many rows of dots that blur has.
+
+    We use every look within half a second, because YOLO sometimes misses somebody for a moment.
+    """
     nearby = looks[bisect_left(times, t - NEARBY_SECONDS) : bisect_right(times, t + NEARBY_SECONDS)]
-    biggest = max((look.biggest for look in nearby), default=0.0)
-    if biggest * SOFT_ROWS <= MAX_PERSON_ROWS:
-        return SOFT_ROWS
-    return max(MIN_SOFT_ROWS, int(MAX_PERSON_ROWS / biggest))
+    close = [box for look in nearby for box in look.close]
+    if not close:
+        return [], SOFT_ROWS
+    biggest = max(look.biggest for look in nearby)
+    return close, max(MIN_SOFT_ROWS, int(MAX_PERSON_ROWS / biggest))
 
 
 def where_you_are(looks: list[Look], times: list[float], t: float) -> Box | None:
@@ -121,12 +149,10 @@ def where_you_are(looks: list[Look], times: list[float], t: float) -> Box | None
 
 def plan_frame(looks: list[Look], times: list[float], t: float) -> FramePlan:
     """How to draw the picture the film shows at t. `times` are the looks' times."""
-    rows = soft_rows(looks, times, t)
+    close, close_rows = close_people(looks, times, t)
     you = where_you_are(looks, times, t)
-    if you is None:
-        return FramePlan(rows, None)
-    others = looks[nearest_frame_index(times, t)].others
-    return FramePlan(rows, you, [head_of(box, padding=0.05) for box in others])
+    others = looks[nearest_frame_index(times, t)].others if you else []
+    return FramePlan(you, [pad(head_of(box), HEAD_PADDING) for box in others], close, close_rows)
 
 
 def shown_times(pictures: list[float], frames: int, rate: Fraction) -> list[float]:

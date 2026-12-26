@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from clipit import media, overlays, reel_render, reels_api
+from clipit import media, overlays, reel_files, reel_render, reels_api
 from clipit.app import app
 from clipit.media import ffmpeg_exe
 
@@ -246,7 +246,7 @@ def test_only_one_reel_at_a_time(client, found, monkeypatch):
         reel_id = next(iter(reels_api._rendering))
         seen["while"] = reels_api.get_reel(reel_id)
         with pytest.raises(HTTPException) as not_ready:
-            reels_api.get_reel_video(reel_id)
+            reel_files.get_reel_video(reel_id)
         seen["video"] = not_ready.value.status_code
         return render(*args, **kwargs)
 
