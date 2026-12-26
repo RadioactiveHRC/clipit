@@ -25,6 +25,7 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 - [x] Milestone 5: signed verification
 - [x] Milestone 6: demo mode + polish
 - [x] Tested on real game film, and fixed what broke
+- [x] Other players blurred on public verify pages
 
 ## How it works
 
@@ -187,7 +188,42 @@ The 0.15 seconds are shared by the whole video. An earlier version gave every cl
 and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
 of the same film was caught every time (more than 1,500 tries), except when the swap was 0.13 seconds away.
 
-### 5. The demo game
+### 5. Blur everybody else
+
+A recruiter needs to see *you*. The other players, the referee and the parents in the front row never chose to be
+online. So "On the public verify page, blur the other players" is ticked unless you turn it off.
+
+```mermaid
+flowchart LR
+    D[("detections.json.gz<br/>(everybody)")] --> P["blur_plan.py<br/>for every frame: where you are,<br/>who is close to the camera"]
+    K[("track.json<br/>(you)")] --> P
+    R["The finished reel and<br/>the stretches of film"] --> B
+    P --> B["blur_render.py<br/>soft everywhere,<br/>sharp around you"]
+    B --> V["What people with the<br/>link see"]
+    R --> O["The unblurred reel,<br/>only for you"]
+    R --> M["Signed fingerprints<br/>(unblurred, as before)"]
+```
+
+- **Everything is soft, except you.** We don't draw a blur *on* each other player. YOLO misses about 1 player in 12
+  on a real game, and every miss would be a face on the page. This way a miss only matters inside the small oval
+  around you: everything outside it is soft. And when the tracker loses you, the whole picture is soft.
+- **How soft?** The picture is smeared and then shrunk to only 72 rows of dots, so a player's head is 2 or 3 dots
+  tall. People close to the camera get a stronger blur on top.
+- **Why smear first?** Our first version only shrank the picture, and each frame looked soft enough. But when the
+  camera moves, every frame keeps a slightly different bit of detail. We combined 70 blurred frames of a real game
+  and could read jersey numbers again. After the smear, the same attack didn't give us a single number.
+- **The proof doesn't change.** The signed record still describes the unblurred film, and "Check a reel" still
+  recognizes a copy of the blurred reel, because its fingerprints compare only the 64 broadest light and dark
+  patterns of a picture. The blur made those a bit weaker too, and that was enough to call an honest copy of a tall
+  phone film "altered". So after blurring we put back exactly these 64 patterns, which are far too coarse to show a
+  face. Then we made 16 blurred reels from a real basketball game, wide and cut to a tall phone shape, and checked
+  four copies of each: as downloaded, and compressed in three ways. All 64 came out "verified".
+- **You keep the unblurred reel.** It has its own secret address, which only your plays page and your browser know.
+  And if somebody checks a clip that fits an unblurred reel of a film that also has a blurred one, ClipIt says so but
+  doesn't give out the link.
+- Blurring takes about 0.7 seconds for every second of reel on an Apple M5 laptop.
+
+### 6. The demo game
 
 A live demo shouldn't depend on an upload, and videos are never committed. So `make demo` **draws** one: a
 75-second soccer game made by code (`backend/clipit/demo/`).
@@ -212,7 +248,8 @@ the blame on that real clip. Now, when a clip seems to be in a video twice, the 
   leads to the rest of the film. (The drawn demo game is the one exception, on purpose.)
 - **Checked videos are deleted** as soon as the check is done.
 - **No outside AI service.** YOLO runs on the computer that runs ClipIt, so films are never sent anywhere else.
-- **Other players are visible** in the clips. Blurring them on verify pages is an idea we haven't built yet.
+- **Other players are blurred** on verify pages, unless you turn that off (see "Blur everybody else"). The reel you
+  download still shows everybody, so share it the way you'd share the video itself.
 
 ## Project layout
 
@@ -313,7 +350,23 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a
   logo or colored bars added. ClipIt then says "not found" or "we can't tell", and you should ask for the
   original file. Long fades and slow motion count as edits, because they are.
+- **Something small inside the picture can be changed without the checker noticing**, like the ball or one player. It
+  compares the broad picture, which is also why a blurred copy passes. For a detail that matters, ask for the film.
+- **A really tiny copy can be called altered although it's honest.** It happened to 1 of 16 unblurred reels when we
+  shrunk them to a quarter of their size (that one was then 100 pixels wide). Ask for a bigger copy before you
+  believe it.
 - The checker's limits come from test games we built, and held up on two real films. Two isn't many.
+- **The blur hides faces and numbers, not everything.** Someone right next to you can be sharp too. ClipIt softens
+  their head, but only when YOLO sees that you are two people. When you jump with an arm up, the oval grows with
+  you and can show a few faces in the stands. A face that fills half the picture is soft, but you can still see its
+  shape and hair. And people who know a player may recognize them by their clothes, their size or how they move, or
+  hear their name in the sound.
+- **The blur trusts the tracker.** If the box sat on a teammate, then the page shows that teammate sharp and you
+  blurred. Watch the public page before you share it.
+- The ball is soft too, so the public page isn't good for judging ball skills.
+- Reels made before this feature stay unblurred. Make a new one to get the blur.
+- If a teammate uploaded the same game as a *different file* and made an unblurred reel, checking one of your blurred
+  clips can lead to theirs.
 
 ## AI use
 

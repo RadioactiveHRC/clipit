@@ -46,6 +46,7 @@ The backend (`backend/clipit/`) is a pipeline. Each step saves its result, so th
 | Follow one player (instant) | `tracking.py`, `track_repair.py`, `track_api.py` | `anchors.json`, `track.json` |
 | Find the plays | `play_scores.py`, `plays.py`, `audio.py`, `plays_api.py` | `plays.json` |
 | Cut the reel | `overlays.py`, `reel_render.py`, `reels_api.py` | `reels/<id>/reel.mp4`, `reel.json` |
+| Blur the others, if asked | `blur_plan.py`, `blur_render.py`, `reel_files.py` | `track.json`, `blurred-reel.mp4`, `blurred-source-<n>.mp4`, `blurred-thumb.jpg` |
 | Sign it | `fingerprint.py`, `title_card.py`, `manifest.py`, `signing.py` | `manifest.json`, `manifest.sig`, `source-<n>.mp4` |
 | Check a copy | `upload_frames.py`, `reel_check.py`, `reel_walk.py`, `reel_judge.py`, `verify_api.py` | nothing: the upload is deleted |
 
@@ -103,6 +104,9 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 - Every part of a reel must be encoded with the same settings, or ffmpeg's `concat` breaks playback.
 - **Jersey color tells the team, not the player.** Don't make `tracking.py` guess more often to raise "Found you in
   N%": on real film those guesses were teammates. A gap is an honest answer, a wrong box isn't.
+- **Every picture that people with only a reel id can open goes through `reel_files.public_name`.** It picks the
+  blurred file, and a missing one is a 404. Never fall back to the unblurred file, and never add a second way to
+  get a reel's pictures.
 - The drawn demo and the synthetic tests are much easier than a real game. Before you change a number in `detect.py`,
   `bytetrack.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real film").
 
@@ -157,9 +161,6 @@ means.
 
 ## Next
 
-All six milestones are built. What is left, in this order:
-
-1. **Stretch: blur other players** on public verify pages. The tracker already knows where everybody is. The
-   checker must keep comparing the unblurred frames, so blur only what the verify page shows.
-2. **More real film.** Two films were measured (README, "Tested on real film"). Still untested: a shaky hand-held
-   phone, two teams in similar colors, a whole game. Write down what goes wrong before changing numbers.
+All six milestones and the blur are built. What is left is **more real film**. Two films were measured (README,
+"Tested on real film"). Still untested: a shaky hand-held phone, two teams in similar colors, a whole game. Write
+down what goes wrong before changing numbers.
