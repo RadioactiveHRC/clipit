@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import pytest
 
-from clipit import blur_render, jobs, manifest, media, reels_api
+from clipit import blur_render, jobs, manifest, media, reels_api, verify_api
 from clipit.detection_pass import save_detections
 from clipit.fingerprint import phash_hex
 from clipit.hashing import sha256_file
@@ -342,3 +342,12 @@ def test_an_unblurred_reel_is_still_found_when_nothing_of_that_game_is_blurred(c
     plain = make_reel(client, found[0]).json()["reel_id"]
     copy = client.get(f"/api/verify/{plain}/source/0.mp4").content
     assert check_copy(client, copy)["reel_id"] == plain
+def test_an_old_blurred_reel_is_protected_too(client, found, blurred, monkeypatch):
+    """The checker only searches the newest reels. An older blurred one still has a public page."""
+    plain = make_reel(client, found[0], ["p1"]).json()["reel_id"]
+    monkeypatch.setattr(verify_api, "MAX_REELS_SEARCHED", 1)  # now it only finds the unblurred reel
+    clip = client.get(f"/api/verify/{blurred['reel_id']}/source/0.mp4").content
+    result = check_copy(client, clip)
+    assert result["verdict"] == "verified" and plain not in json.dumps(result)
+
+

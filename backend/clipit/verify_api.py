@@ -273,16 +273,23 @@ def _signed_at(reel: Path) -> float:
         return 0.0
 
 
-def _gives_away_a_blurred_reel(store: Storage, found: dict, reels: list[dict]) -> bool:
-    """Is this an UNBLURRED reel of a game that also has a blurred one?
+def _gives_away_a_blurred_reel(store: Storage, found: dict) -> bool:
+    """Is this an UNBLURRED reel of a film that also has a blurred one?
 
     A blurred clip fits every reel with that play in it. So without this, checking a clip from a blurred
-    page could answer with the link of another reel, where everybody is sharp.
+    page could answer with the link of another reel, where everybody is sharp. We look at every reel, not
+    only the newest ones: an old blurred reel still has its public page.
     """
     if _is_blurred(store, found["reel_id"]):
         return False
-    same_game = [reel for reel in reels if reel["source"]["sha256"] == found["source"]["sha256"]]
-    return any(_is_blurred(store, reel["reel_id"]) for reel in same_game)
+    for path in store.local_path("reels").glob("*/reel.json"):
+        try:
+            reel = store.read_json(reel_key(path.parent.name))
+        except (OSError, ValueError):  # deleted a moment ago, or a damaged file
+            continue
+        if reel.get("blur_others") and reel.get("source_sha256") == found["source"]["sha256"]:
+            return True
+    return False
 
 
 def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
@@ -300,7 +307,7 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
             return reel_check.check_file(path, named, sha256=sha256, chosen=True)[1]
         candidates = [(m, signing.verify_manifest(m, sig, public)) for m, sig in _newest_signed(store)]
         found, result = reel_check.check_file(path, candidates, sha256=sha256)
-        if found and _gives_away_a_blurred_reel(store, found, [manifest for manifest, _ in candidates]):
+        if found and _gives_away_a_blurred_reel(store, found):
             result["reel_id"] = None  # the answer stays, the link goes
         return result
     except reel_check.UnreadableVideo:
