@@ -137,7 +137,8 @@ def build_demo(store: Storage, say: Say, story: Story = GAME, added: Story = ADD
     plays_api.start_finding_plays(video_id)
     _wait_for(store, video_id, "plays", say)
     play_ids = _keep_best_plays(video_id)
-    reel_id = reels_api.create_reel(video_id, {"player": PLAYER, "play_ids": play_ids})["reel_id"]
+    order = {"player": PLAYER, "play_ids": play_ids, "blur_others": True}  # what the website sends by default
+    reel_id = reels_api.create_reel(video_id, order)["reel_id"]
     _wait_for(store, video_id, "reel", say)
     say("Making copies to check...")
     _add_samples(store, store.read_json(reels_api.reel_key(reel_id)), added)

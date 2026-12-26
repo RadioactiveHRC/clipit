@@ -48,6 +48,7 @@ def test_build_demo_makes_a_signed_reel_and_copies_that_check_out(client, store,
     assert client.get("/api/demo").json() == {"ready": True, **demo}
     page = client.get(f"/api/verify/{demo['reel_id']}").json()
     assert page["signature_valid"] is True
+    assert page["blur_others"] is True  # the demo shows what the website does by default
     assert page["manifest"]["player"]["name"] == build.PLAYER["name"]
     # The very same files the website offers get the promised answers from the real endpoint.
     for name, expected in samples.EXPECTED.items():
