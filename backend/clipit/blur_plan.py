@@ -42,6 +42,7 @@ class Look:
     others: list[Box]  # everybody else
     close: list[Box]  # those of them who are so close to the camera that they need the extra blur
     biggest: float  # how tall the biggest of the others is (or would be, standing): 1 = the whole picture
+    your_id: int | None = None  # the tracker's number for the athlete
 
 
 @dataclass
@@ -78,6 +79,7 @@ def make_looks(detections: dict, points: list[dict]) -> list[Look]:
                 [fraction(box) for box in others],
                 close,
                 max(tall, default=0),
+                point.get("track_id"),
             )
         )
     return looks
@@ -141,7 +143,11 @@ def where_you_are(looks: list[Look], times: list[float], t: float) -> Box | None
     if not 0 <= other < len(looks):
         return you
     next_box = looks[other].you
-    if next_box is None or iou(you, next_box) == 0:  # lost, or a jump: don't slide across other people
+    if next_box is None:
+        return you
+    # A jump to a new number means lost and found again: then don't slide across the people in between.
+    same_id = looks[nearest].your_id is not None and looks[nearest].your_id == looks[other].your_id
+    if not same_id and iou(you, next_box) == 0:
         return you
     share = (t - times[nearest]) / (times[other] - times[nearest])
     return tuple(blend(list(you), list(next_box), share))

@@ -92,6 +92,23 @@ def test_the_sharp_oval_never_slides_across_other_people():
     assert plan_at(looks, 1.06).you == there
 
 
+def test_the_oval_keeps_up_with_a_sprint_on_a_slow_film():
+    """With few pictures a second, a fast runner's boxes don't touch from look to look. If the tracker gave
+    both the same number it's still the same person, so the oval moves along instead of waiting behind."""
+    here, there = (0.1, 0.3, 0.2, 0.7), (0.3, 0.3, 0.4, 0.7)
+    looks = [look(1.0, here), look(1.2, there)]
+    for moment in looks:
+        moment.your_id = 7
+    assert plan_at(looks, 1.05).you == pytest.approx((0.15, 0.3, 0.25, 0.7))
+    looks[1].your_id = 8
+    assert plan_at(looks, 1.05).you == here
+
+
+def test_the_looks_remember_the_trackers_number():
+    looks = make_looks(detections_of([], []), [{"box": [0, 0, 20, 50], "track_id": 7}, {"box": None}])
+    assert [look.your_id for look in looks] == [7, None]
+
+
 def test_a_long_hole_in_the_looks_means_we_dont_know():
     """A phone film can skip a second. By then the athlete is somewhere else."""
     looks = [look(1.0, YOU, []), look(2.0, YOU, [])]
