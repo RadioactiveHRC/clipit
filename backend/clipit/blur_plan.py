@@ -4,8 +4,9 @@ This file is pure logic: no files, no video. blur_render.py does the drawing.
 
 The obvious way is to find every other person and blur them. But then everybody YOLO misses is perfectly
 visible, and on real film it missed 1 player in 12 and half of the crowd. So we turn it around: the WHOLE
-picture is soft, and only the athlete is sharp. Somebody we miss is soft like everything else, and when
-the tracker loses the athlete, nobody is sharp. Our mistakes hide too much instead of too little.
+picture is soft, and only an oval around the athlete is sharp. Somebody we miss is soft like everything
+else (unless they are inside the oval), and when the tracker loses the athlete, nobody is sharp. So most
+of our mistakes hide too much instead of too little.
 
 Boxes in here are fractions of the picture (0 to 1), so they fit the film and the smaller reel alike.
 """
@@ -22,9 +23,8 @@ SOFT_ROWS = 72  # the soft picture has only this many rows of dots: a player's h
 # That is enough for somebody up to 28 dots tall (a head is 1/7 of a standing person, so 4 dots). People
 # closer to the camera get an extra strong blur on top, which brings them down to 28 dots too...
 MAX_PERSON_ROWS = 28
-# ...but never fewer rows than this: with 20, "Check a reel" still recognizes a copy of the blurred reel (at
-# most 4 of a frame's 64 fingerprint bits changed on real film), with 10 it didn't (up to 18).
-MIN_SOFT_ROWS = 20
+# ...but never fewer dots than this, up and down or side to side: then you couldn't follow the play at all.
+MIN_SOFT_DOTS = 16
 CLOSE_PADDING = 0.15  # the extra blur reaches this much further than the person's box, on every side
 STANDING_SHAPE = 2.5  # a standing person is about this many times as tall as they are wide
 HEAD_PADDING = 0.2  # the same for the heads we hide next to the athlete
@@ -52,7 +52,7 @@ class FramePlan:
     you: Box | None  # the sharp part is an oval around this box
     heads: list[Box] = field(default_factory=list)  # other people's heads: soft even inside the oval
     close: list[Box] = field(default_factory=list)  # the areas that get the extra strong blur...
-    close_rows: int = SOFT_ROWS  # ...and how strong it is
+    close_rows: int = SOFT_ROWS  # ...and how strong it is (blur_render.py has a limit)
 
 
 def make_looks(detections: dict, points: list[dict]) -> list[Look]:
@@ -128,7 +128,7 @@ def close_people(looks: list[Look], times: list[float], t: float) -> tuple[list[
     if not close:
         return [], SOFT_ROWS
     biggest = max(look.biggest for look in nearby)
-    return close, max(MIN_SOFT_ROWS, int(MAX_PERSON_ROWS / biggest))
+    return close, int(MAX_PERSON_ROWS / biggest)
 
 
 def where_you_are(looks: list[Look], times: list[float], t: float) -> Box | None:

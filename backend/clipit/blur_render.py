@@ -20,8 +20,9 @@ import cv2
 import numpy as np
 
 from . import media, overlays
-from .blur_plan import SOFT_ROWS, FramePlan, Look, head_of, make_looks, plan_frame, shown_times
+from .blur_plan import MIN_SOFT_DOTS, SOFT_ROWS, FramePlan, Look, head_of, make_looks, plan_frame, shown_times
 from .detection_pass import load_detections
+from .fingerprint import WORK_SIZE, shrink
 from .geometry import Box
 from .reel_files import public_name
 from .reel_render import VIDEO_SETTINGS, Progress
@@ -31,6 +32,7 @@ from .storage import Storage
 
 OVAL = 0.55  # the sharp oval reaches this far from the middle of the athlete's box (0.5 = just to its sides)
 SMEAR_AT = 4  # smear a copy with 4x as many dots as the soft picture will have
+BROAD_SHAPES = 8  # a fingerprint compares the 8 x 8 broadest light and dark patterns of a picture
 
 
 # --- One frame ---
@@ -42,6 +44,7 @@ def draw_soft(frame: np.ndarray, plan: FramePlan) -> np.ndarray:
     dots = _to_dots(frame, SOFT_ROWS)
     if plan.close:
         dots = _soften_more(dots, _to_dots(frame, plan.close_rows), plan.close)
+    dots = _keep_broad_shapes(dots, frame)
     picture = cv2.resize(dots, (width, height), interpolation=cv2.INTER_LINEAR)
     if plan.you:
         cv2.copyTo(frame, _sharp_area(plan, width, height), picture)
@@ -54,10 +57,12 @@ def _to_dots(frame: np.ndarray, rows: int) -> np.ndarray:
     Smear, THEN shrink. Only shrinking looks just as soft, but each frame of a moving camera keeps a
     different bit of fine detail, and 70 frames together made jersey numbers readable again. (Smearing a
     copy that is already smaller gives the same picture and is much faster.)
+
+    The dots are square, unless a tall phone film would get too few side by side (see MIN_SOFT_DOTS).
     """
     height, width = frame.shape[:2]
-    rows = min(rows, height)
-    columns = max(1, round(width * rows / height))
+    rows = min(max(rows, MIN_SOFT_DOTS), height)
+    columns = min(max(round(width * rows / height), MIN_SOFT_DOTS), width)
     small = cv2.resize(frame, (columns * SMEAR_AT, rows * SMEAR_AT), interpolation=cv2.INTER_AREA)
     smeared = cv2.GaussianBlur(small, (0, 0), SMEAR_AT)  # by one dot
     return cv2.resize(smeared, (columns, rows), interpolation=cv2.INTER_AREA)
@@ -72,6 +77,21 @@ def _soften_more(dots: np.ndarray, fewer_dots: np.ndarray, areas: list[Box]) -> 
     share = cv2.GaussianBlur(share, (0, 0), 1)[:, :, None]
     softer = cv2.resize(fewer_dots, (columns, rows), interpolation=cv2.INTER_LINEAR)
     return np.rint(softer * share + dots * (1 - share)).astype(np.uint8)
+
+
+def _keep_broad_shapes(dots: np.ndarray, frame: np.ndarray) -> np.ndarray:
+    """Give the soft picture back the few patterns that "Check a reel" compares (see fingerprint.py).
+
+    The blur makes them a bit weaker too. That alone changed a few bits of the fingerprint, and with the
+    compression of a chat app on top, honest copies of a tall phone film came out "altered". The patterns
+    are so broad (at most 3.5 waves across the whole picture) that they can't show a face or a number.
+    """
+    stretched = cv2.resize(dots, (4 * WORK_SIZE, 4 * WORK_SIZE), interpolation=cv2.INTER_LINEAR)
+    lost = cv2.dct(shrink(frame).astype(np.float32) - shrink(stretched))  # a sum of patterns, broadest first
+    lost[BROAD_SHAPES:] = 0
+    lost[:, BROAD_SHAPES:] = 0
+    back = cv2.resize(cv2.idct(lost), (dots.shape[1], dots.shape[0]), interpolation=cv2.INTER_LINEAR)
+    return np.clip(np.rint(dots + back[:, :, None]), 0, 255).astype(np.uint8)
 
 
 def _corners(box: Box, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int]]:

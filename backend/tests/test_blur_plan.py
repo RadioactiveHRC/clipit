@@ -9,7 +9,7 @@ import pytest
 from clipit import media, reel_render
 from clipit.blur_plan import (
     MAX_PERSON_ROWS,
-    MIN_SOFT_ROWS,
+    MIN_SOFT_DOTS,
     SOFT_ROWS,
     FramePlan,
     Look,
@@ -19,6 +19,7 @@ from clipit.blur_plan import (
     shown_times,
 )
 from clipit.blur_render import draw_soft
+from clipit.fingerprint import frame_phash, hamming
 from tests.test_uneven_films import clock_film, time_shown  # noqa: F401  (clock_film is a fixture)
 
 W, H = 640, 360
@@ -162,10 +163,23 @@ def test_a_spectator_cut_off_at_the_shoulders_counts_as_close():
     assert close.biggest == pytest.approx(0.75) and len(close.close) == 1
 
 
-def test_the_extra_blur_has_a_limit():
-    """Softer than this, and the checker couldn't recognize a copy of the blurred reel any more."""
-    looks = make_looks(detections_of([[0, 0, 200, 100]]), [{"box": None}])  # one person fills the picture
-    assert looks[0].biggest == 5.0 and plan_at(looks, 0.0).close_rows == MIN_SOFT_ROWS
+@pytest.mark.parametrize("size", [(1280, 720), (406, 720), (720, 406), (720, 720)])
+def test_the_checker_recognizes_a_picture_with_somebody_huge_in_it(size):
+    """People download the blurred reel and check it. Calling it altered would accuse an honest athlete.
+
+    One person fills the picture, so all of it gets the strongest blur there is. The pictures are soft random
+    hills: exactly the broad patterns a fingerprint looks at, and none of the detail it ignores.
+    """
+    looks = make_looks(detections_of([[0, 0, 200, 100]]), [{"box": None}])
+    plan = plan_at(looks, 0.0)
+    bits = []
+    for seed in range(60):
+        hills = np.random.default_rng(seed).integers(0, 256, (12, 12, 3), np.uint8)
+        film = cv2.resize(hills, size, interpolation=cv2.INTER_CUBIC)
+        bits.append(hamming(frame_phash(film), frame_phash(draw_soft(film, plan))))
+    # Real film is harder than these hills, and an app compresses the copy on top, so stay far below the limit
+    # of 8. Without putting the broad patterns back it was 1.2 to 1.9 bits here, and honest copies failed.
+    assert max(bits) <= 2 and np.mean(bits) < 0.4, bits
 
 
 # --- The picture ---
@@ -210,7 +224,7 @@ def test_nothing_is_sharp_while_the_athlete_is_lost():
     assert max(contrast(picture, x / 10, y / 10) for x in range(1, 10) for y in range(1, 10)) < 25
 
 
-@pytest.mark.parametrize("rows", [SOFT_ROWS, MIN_SOFT_ROWS])
+@pytest.mark.parametrize("rows", [SOFT_ROWS, MIN_SOFT_DOTS])
 def test_many_soft_frames_dont_add_up_to_a_sharp_one(rows):
     """On real film, 70 soft frames of a moving camera could be combined until jersey numbers were readable:
     a plain shrink leaves a little fine detail in every frame, and a different bit in each one. So the
