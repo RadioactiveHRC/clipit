@@ -103,6 +103,24 @@ def test_every_public_picture_shows_only_the_athlete_sharp(client, store, blurre
     assert np.corrcoef(letters, expected)[0, 1] > 0.9
 
 
+def test_every_clip_gets_its_own_plan_at_the_right_moment(client, found, tmp_path):
+    """Two clips, not in the film's order, and a sprint: with another clip's plan, or a plan that is a tenth
+    of a second late, the oval would leave a part of the athlete soft, or show somebody else."""
+    reel = make_reel(client, found[0], ["p2", "p1"], blur_others=True).json()
+    whole = frames_of(client, tmp_path, f"/api/reels/{reel['reel_id']}/reel.mp4")
+    for n, clip in enumerate(reel["clips"]):
+        film = frames_of(client, tmp_path, f"/api/verify/{reel['reel_id']}/source/{n}.mp4")
+        first = round(clip["reel_start"] * 10)
+        assert len(film) == 55
+        for k, frame in enumerate(film):
+            t = clip["source_start"] + k / 10
+            x1, y1, x2, y2 = m4_game.boxes_at(t)[m4_game.YOU_ID]
+            for picture in (frame, whole[first + k]):
+                check_only_you_are_sharp(picture, t)
+                left, right = (x1, y1, x1 + 28, y2), (x2 - 28, y1, x2, y2)
+                assert min(stripes_in(picture, left), stripes_in(picture, right)) > SHARP, f"clip {n}, {t} s"
+
+
 def test_the_blurred_copies_keep_the_sound(client, blurred, tmp_path):
     def sound(url: str) -> np.ndarray:
         path = tmp_path / "sound.mp4"
@@ -338,10 +356,6 @@ def test_checking_a_blurred_clip_doesnt_give_away_an_unblurred_reel_of_the_same_
     assert check_copy(client, clip, plain)["reel_id"] == plain
 
 
-def test_an_unblurred_reel_is_still_found_when_nothing_of_that_game_is_blurred(client, found):
-    plain = make_reel(client, found[0]).json()["reel_id"]
-    copy = client.get(f"/api/verify/{plain}/source/0.mp4").content
-    assert check_copy(client, copy)["reel_id"] == plain
 def test_an_old_blurred_reel_is_protected_too(client, found, blurred, monkeypatch):
     """The checker only searches the newest reels. An older blurred one still has a public page."""
     plain = make_reel(client, found[0], ["p1"]).json()["reel_id"]
@@ -351,3 +365,7 @@ def test_an_old_blurred_reel_is_protected_too(client, found, blurred, monkeypatc
     assert result["verdict"] == "verified" and plain not in json.dumps(result)
 
 
+def test_an_unblurred_reel_is_still_found_when_nothing_of_that_game_is_blurred(client, found):
+    plain = make_reel(client, found[0]).json()["reel_id"]
+    copy = client.get(f"/api/verify/{plain}/source/0.mp4").content
+    assert check_copy(client, copy)["reel_id"] == plain
