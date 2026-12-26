@@ -98,6 +98,32 @@ def read_frame_at(path: Path | str, t: float) -> np.ndarray:
     raise ValueError(f"Could not read a frame at {t:.2f} s.")
 
 
+def picture_times(path: Path | str, start: float, seconds: float) -> list[float]:
+    """When each of the film's pictures was taken: from the first one at or after `start`, for `seconds`.
+
+    Like read_frame_at, it jumps to a bit before `start` and reads forward. Raises ValueError.
+    """
+    cap = cv2.VideoCapture(str(path))
+    try:
+        for seconds_before in (0.5, 2, 8, 30, start):
+            first = frame_index_at(start - seconds_before, cap.get(cv2.CAP_PROP_FPS))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+            started_early, times = first == 0, []
+            while cap.grab():
+                t = frame_time(cap)
+                if t < start:
+                    started_early = True
+                elif times and t > times[0] + seconds:
+                    break
+                else:
+                    times.append(t)
+            if started_early and times:
+                return times
+    finally:
+        cap.release()
+    raise ValueError(f"Could not read the pictures after {start:.2f} s.")
+
+
 def encode_jpeg(frame: np.ndarray, quality: int = 90) -> bytes:
     """Compress a BGR frame into JPEG bytes."""
     ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
