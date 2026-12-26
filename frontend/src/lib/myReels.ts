@@ -13,23 +13,32 @@ const ORIGINAL = /^\/api\/reels\/[a-z0-9]{10}\/original\/[A-Za-z0-9_-]+\.mp4$/;
 const filmKey = (reelId: string) => `clipit:film-of:${reelId}`;
 const originalKey = (reelId: string) => `clipit:original-of:${reelId}`;
 
+// The same again, until this tab is closed or reloaded: some browsers don't let us save anything.
+const inThisTab = new Map<string, string>();
+
 /** Called wherever the owner makes a reel or sees it in their list. */
 export function rememberReel(reel: Reel): void {
+  save(filmKey(reel.reel_id), reel.video_id);
+  if (reel.original_url) save(originalKey(reel.reel_id), reel.original_url);
+}
+
+function save(key: string, value: string): void {
+  inThisTab.set(key, value);
   try {
-    window.localStorage.setItem(filmKey(reel.reel_id), reel.video_id);
-    if (reel.original_url) window.localStorage.setItem(originalKey(reel.reel_id), reel.original_url);
+    window.localStorage.setItem(key, value);
   } catch {
-    // Private browsing or full storage: the reel page then shows what everybody with the link sees.
+    // Blocked or full: this tab still knows.
   }
 }
 
 function read(key: string, shape: RegExp): string | null {
+  let saved = inThisTab.get(key) ?? null;
   try {
-    const saved = window.localStorage.getItem(key);
-    return saved !== null && shape.test(saved) ? saved : null;
+    saved = window.localStorage.getItem(key) ?? saved;
   } catch {
-    return null;
+    // Blocked: what this tab knows has to do.
   }
+  return saved !== null && shape.test(saved) ? saved : null;
 }
 
 /** Calls back when another tab changes what's saved. */
