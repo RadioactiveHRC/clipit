@@ -17,6 +17,7 @@ import { BoxThumbnail, FrameWithBoxes } from "@/components/FrameWithBoxes";
 import { primaryButton, secondaryButton } from "@/components/buttonStyles";
 import { VideoFacts } from "@/components/VideoFacts";
 import { formatClock } from "@/lib/format";
+import { useStarting } from "@/lib/useStarting";
 
 // We look 2 seconds in first, because frame 0 is often a black fade-in or a title card.
 const FIRST_LOOK_T = 2;
@@ -317,7 +318,7 @@ type SuccessCardProps = {
 
 function SuccessCard({ videoId, frame, selection, onPickAgain }: SuccessCardProps) {
   const router = useRouter();
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useStarting();
   const [startError, setStartError] = useState<string | null>(null);
 
   // Ask the server to start following this player, then open the page that shows its progress.

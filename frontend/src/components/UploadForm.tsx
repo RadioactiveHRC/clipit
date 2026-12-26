@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ApiError,
   DEFAULT_CONFIG,
@@ -78,6 +78,9 @@ export default function UploadForm() {
 
   // If the user leaves this page mid-upload, stop sending the file.
   useEffect(() => () => uploadControl.current?.abort(), []);
+
+  // Next keeps this page alive but hidden. When you come back, you want to upload another film (see useStarting).
+  useLayoutEffect(() => () => setPhase((now) => (now.kind === "done" ? { kind: "idle" } : now)), []);
 
   const busy = phase.kind === "uploading" || phase.kind === "processing" || phase.kind === "done";
 

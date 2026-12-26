@@ -8,6 +8,7 @@ import { formatClockTenths, formatLength } from "@/lib/format";
 import { rememberReel } from "@/lib/myReels";
 import { checkPlayer, EMPTY_FORM, toForm, type PlayerErrors, type PlayerForm } from "@/lib/playerInfo";
 import { playLength, reelBlocker, TITLE_CARD_SECONDS, totalClipSeconds } from "@/lib/playsMath";
+import { useStarting } from "@/lib/useStarting";
 import { fieldId, PlayerFields } from "@/components/PlayerFields";
 import { primaryButton } from "@/components/buttonStyles";
 
@@ -33,7 +34,7 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
   const [form, setForm] = useState<PlayerForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<PlayerErrors>({});
   const [blurOthers, setBlurOthers] = useState(true); // on unless you say no: the others never chose to be online
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useStarting();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busyReelId, setBusyReelId] = useState<string | null>(null); // the reel already being made, after a 409
   const [moveNotice, setMoveNotice] = useState("");

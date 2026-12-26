@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { describeError, isConflict, startPlays } from "@/lib/api";
+import { useStarting } from "@/lib/useStarting";
 import { primaryButton } from "@/components/buttonStyles";
 
 /**
@@ -11,7 +12,7 @@ import { primaryButton } from "@/components/buttonStyles";
  */
 export function FindPlaysButton({ videoId }: { videoId: string }) {
   const router = useRouter();
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useStarting();
   const [error, setError] = useState<string | null>(null);
   const playsHref = `/videos/${encodeURIComponent(videoId)}/plays`;
 
