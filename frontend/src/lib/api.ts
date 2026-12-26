@@ -1,7 +1,7 @@
 // Everything the website needs to talk to the ClipIt backend lives here, so the
 // pages never build URLs or parse errors by hand.
 
-import type { Play, PlayStatus, PlayerInfo, Plays, PublicReel, Reel } from "@/lib/playTypes";
+import type { Play, PlayStatus, PlayerInfo, Plays, PublicReel, Reel, ReelOrder } from "@/lib/playTypes";
 
 // Where the backend runs. NEXT_PUBLIC_ means Next.js copies it into the browser bundle.
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -364,13 +364,9 @@ export function savePlayer(id: string, player: PlayerInfo): Promise<PlayerInfo> 
   return request<PlayerInfo>(`${videoPath(id)}/player`, jsonInit("PUT", player));
 }
 
-/**
- * Start making a reel from these plays, in this order. 409 means another reel is still being made.
- * playsFoundAt (Plays.created_at) lets the server refuse if plays were found again since the page loaded.
- */
-export function createReel(id: string, player: PlayerInfo, playIds: string[], playsFoundAt: string): Promise<Reel> {
-  const body = { player, play_ids: playIds, plays_created_at: playsFoundAt };
-  return request<Reel>(`${videoPath(id)}/reels`, jsonInit("POST", body));
+/** Start making a reel. 409 means another reel is still being made. */
+export function createReel(id: string, order: ReelOrder): Promise<Reel> {
+  return request<Reel>(`${videoPath(id)}/reels`, jsonInit("POST", order));
 }
 
 export function getReel(reelId: string): Promise<PublicReel> {
@@ -382,7 +378,7 @@ export function listReels(id: string): Promise<Reel[]> {
   return request<Reel[]>(`${videoPath(id)}/reels`);
 }
 
-/** The finished reel. The server supports seeking (Range requests). */
+/** The finished reel as everybody with the link gets it. The server supports seeking (Range requests). */
 export function reelVideoUrl(reelId: string): string {
   return `${API_URL}${reelPath(reelId)}/reel.mp4`;
 }

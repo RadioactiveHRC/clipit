@@ -69,6 +69,7 @@ export type VerifyInfo = {
   manifest: Manifest;
   reel_video_url: string; // a path on the API
   clips: VerifyClip[];
+  blur_others: boolean; // the videos on this page are blurred copies: only the athlete is sharp
 };
 
 /**

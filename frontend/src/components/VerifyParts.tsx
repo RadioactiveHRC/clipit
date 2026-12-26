@@ -80,8 +80,8 @@ export function CheckCopyCard({ reelId }: { reelId: string }) {
         Got a copy of this reel?
       </h2>
       <p className="text-sm text-slate-600">
-        Upload the video you were sent. ClipIt compares its frames with this signed record, so you&apos;ll see if any
-        clip was edited or swapped, even after the video was re-compressed or resized.
+        Upload the video you were sent. ClipIt compares its frames with this signed record, so you&apos;ll see if a
+        clip was cut, swapped or replaced, even after the video was re-compressed or resized.
       </p>
       <Link href={`/check?reel=${encodeURIComponent(reelId)}`} className={primaryButton}>
         Check a copy of this reel

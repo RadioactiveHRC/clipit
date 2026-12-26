@@ -175,7 +175,8 @@ def test_the_owner_hears_where_the_athlete_is_blurred_too(client, store, tracked
     known = [p["box"] is not None for p in points if clip["source_start"] <= p["t"] < clip["source_end"]]
     assert 0 < sum(known) < len(known)  # really lost for a part of this clip
     assert reel["sharp_shares"] == [pytest.approx(sum(known) / len(known), abs=0.03)]
-    assert "sharp_shares" not in client.get(f"/api/reels/{reel['reel_id']}").json()
+    public = client.get(f"/api/reels/{reel['reel_id']}").json()  # what the reel page reads
+    assert public["sharp_shares"] == reel["sharp_shares"]  # (you can see it in the public video anyway)
 
 
 # --- The choice ---

@@ -80,7 +80,20 @@ export type PublicReel = {
   duration: number | null; // seconds, once it's done
   title_card_seconds: number;
   clips: ReelClip[];
+  blur_others: boolean; // people with the link see everybody but the athlete blurred
+  sharp_shares?: number[]; // finished blurred reels: how much of each clip the athlete is sharp in (0..1)
 };
 
-/** A reel in the list for one game film (/api/videos/<id>/reels), which already knows the film. */
-export type Reel = PublicReel & { video_id: string };
+/**
+ * A reel as its owner sees it, from the game film's own address (/api/videos/<id>/reels).
+ * original_url: where the unblurred reel is, when the public one is blurred. Keep it secret.
+ */
+export type Reel = PublicReel & { video_id: string; original_url?: string };
+
+/** What "Make my reel" sends. The plays go in the reel in this order. */
+export type ReelOrder = {
+  player: PlayerInfo;
+  play_ids: string[];
+  plays_created_at: string; // lets the server refuse if plays were found again since the page loaded
+  blur_others: boolean;
+};

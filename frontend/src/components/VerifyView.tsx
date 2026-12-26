@@ -6,6 +6,7 @@ import { formatClockTenths, formatMadeAt } from "@/lib/format";
 import { playerTagline } from "@/lib/playerInfo";
 import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
 import { apiFileUrl, getVerifyInfo, type VerifyInfo } from "@/lib/verifyApi";
+import { VerifyBlurNote } from "@/components/BlurNotes";
 import { ClipCompare } from "@/components/ClipCompare";
 import { SignedPlayer } from "@/components/SignedPlayer";
 import {
@@ -103,6 +104,7 @@ function VerifyDetails({ info }: { info: VerifyInfo }) {
         >
           Your browser can&apos;t play this video.
         </video>
+        {info.blur_others && <VerifyBlurNote />}
       </section>
 
       <dl className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -128,9 +130,10 @@ function VerifyDetails({ info }: { info: VerifyInfo }) {
             Every clip next to the full game film
           </h2>
           <p className="text-slate-600">
-            Each card shows a clip as it appears in the reel, next to the same moment cut straight from the original
-            game film. They should show exactly the same play. &ldquo;Play both&rdquo; starts them together from the clip&apos;s first frame,
-            with the reel&apos;s sound. Only the reel has the &ldquo;Verified by ClipIt&rdquo; badge: the original
+            Each card shows a clip as it appears in the reel, next to the same moment{" "}
+            {info.blur_others ? "of the game film, blurred the same way" : "cut straight from the original game film"}. They
+            should show exactly the same play. &ldquo;Play both&rdquo; starts them together from the clip&apos;s first
+            frame, with the reel&apos;s sound. Only the reel has the &ldquo;Verified by ClipIt&rdquo; badge: the original
             film never had one.
           </p>
         </div>
@@ -144,6 +147,7 @@ function VerifyDetails({ info }: { info: VerifyInfo }) {
                 width={width}
                 height={height}
                 signed={info.signature_valid}
+                blurred={info.blur_others}
               />
             </li>
           ))}

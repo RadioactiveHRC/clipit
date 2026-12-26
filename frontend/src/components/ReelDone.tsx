@@ -6,17 +6,24 @@ import { reelThumbUrl, reelVideoUrl, type PublicReel, type ReelClip } from "@/li
 import { formatClockTenths, formatMadeAt } from "@/lib/format";
 import { playerTagline } from "@/lib/playerInfo";
 import { usePauseWhenHidden } from "@/lib/usePauseWhenHidden";
+import { apiFileUrl } from "@/lib/verifyApi";
+import { OwnerBlurNote, VisitorBlurNote } from "@/components/BlurNotes";
 import { primaryButton, secondaryButton } from "@/components/buttonStyles";
 
-/**
- * The finished reel: the video, a download, the verify link, and where every clip came from.
- * playsHref: the owner's plays page, when this browser remembers which game film the reel came from.
- */
-export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: string | null }) {
+type ReelDoneProps = {
+  reel: PublicReel;
+  playsHref: string | null; // the owner's plays page, when this browser remembers which game film it is
+  originalUrl: string | null; // the unblurred reel, when the public one is blurred and this is the owner's browser
+};
+
+/** The finished reel: the video, a download, the verify link, and where every clip came from. */
+export function ReelDone({ reel, playsHref, originalUrl }: ReelDoneProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   usePauseWhenHidden(videoRef);
   const tagline = playerTagline(reel.player);
   const clips = [...reel.clips].sort((a, b) => a.reel_start - b.reel_start);
+  const videoUrl = originalUrl ? apiFileUrl(originalUrl) : reelVideoUrl(reel.reel_id);
+  const showsBlurred = reel.blur_others && !originalUrl;
 
   function watchClip(clip: ReelClip) {
     const player = videoRef.current;
@@ -38,8 +45,8 @@ export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: str
         </div>
         <video
           ref={videoRef}
-          src={reelVideoUrl(reel.reel_id)}
-          poster={reelThumbUrl(reel.reel_id)}
+          src={videoUrl}
+          poster={originalUrl ? undefined : reelThumbUrl(reel.reel_id)} // (the public still is blurred, this video isn't)
           controls
           playsInline // phones play it inside the page instead of jumping to full screen
           preload="metadata"
@@ -48,11 +55,13 @@ export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: str
         >
           Your browser can&apos;t play this video.
         </video>
+        {originalUrl && <OwnerBlurNote sharpShares={reel.sharp_shares ?? []} />}
+        {showsBlurred && <VisitorBlurNote name={reel.player.name} />}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* ?download=1: the API tells the browser to save the file (the page and the API are on
               different addresses, so the browser ignores the link's own `download` attribute). */}
-          <a href={`${reelVideoUrl(reel.reel_id)}?download=1`} download={`clipit-reel-${reel.reel_id}.mp4`} className={primaryButton}>
-            Download the reel (MP4)
+          <a href={`${videoUrl}?download=1`} download className={primaryButton}>
+            {showsBlurred ? "Download the blurred copy (MP4)" : "Download the reel (MP4)"}
           </a>
           <p className="text-sm text-slate-600">
             {reel.duration !== null && `${formatClockTenths(reel.duration)} · `}
@@ -61,7 +70,7 @@ export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: str
         </div>
       </section>
 
-      <ShortLink shortUrl={reel.short_url} reelId={reel.reel_id} />
+      <ShortLink shortUrl={reel.short_url} reelId={reel.reel_id} blurred={reel.blur_others} />
 
       <section aria-labelledby="clips-heading" className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div>
@@ -69,7 +78,10 @@ export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: str
             Where every clip comes from
           </h2>
           <p className="text-sm text-slate-600">
-            Each clip is an exact cut of the original game film. Here is the moment of the full game each one shows.
+            {showsBlurred
+              ? "Each clip was cut from the original game film, then blurred for this page."
+              : "Each clip is an exact cut of the original game film."}{" "}
+            Here is the moment of the full game each one shows.
           </p>
         </div>
         <ol className="flex flex-col divide-y divide-slate-100">
@@ -114,7 +126,7 @@ export function ReelDone({ reel, playsHref }: { reel: PublicReel; playsHref: str
 type CopyState = "idle" | "copied" | "failed";
 
 /** The short verify link, with a Copy button and a way to open the public page yourself. */
-function ShortLink({ shortUrl, reelId }: { shortUrl: string; reelId: string }) {
+function ShortLink({ shortUrl, reelId, blurred }: { shortUrl: string; reelId: string; blurred: boolean }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [copy, setCopy] = useState<CopyState>("idle");
@@ -167,9 +179,12 @@ function ShortLink({ shortUrl, reelId }: { shortUrl: string; reelId: string }) {
         {copy === "copied" && "Link copied."}
         {copy === "failed" && "Couldn't copy automatically. The link is selected, so press Ctrl+C (or Cmd+C)."}
       </p>
-      <Link href={`/v/${encodeURIComponent(reelId)}`} className={`${secondaryButton} w-fit`}>
-        Open the public verify page
-      </Link>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Link href={`/v/${encodeURIComponent(reelId)}`} className={`${secondaryButton} w-fit`}>
+          Open the public verify page
+        </Link>
+        {blurred && <p className="text-sm text-emerald-900">Watch it before you share it: is the right player sharp?</p>}
+      </div>
     </section>
   );
 }

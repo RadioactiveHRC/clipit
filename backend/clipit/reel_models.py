@@ -38,13 +38,13 @@ class PublicReel(BaseModel):
     title_card_seconds: float
     clips: list[ReelClip]
     blur_others: bool = False  # everybody but the athlete is blurred for people with the link
+    # Only for a finished blurred reel: the share of each clip in which the tracker knew where the athlete
+    # is. In the rest they are blurred too. (No secret: you see it when you watch the blurred clip.)
+    sharp_shares: list[float] | None = None
 
 
 class Reel(PublicReel):
     """A reel as its owner sees it, on the game's own pages (/videos/<id>/reels)."""
 
     video_id: str
-    # Only for a blurred reel: the secret address of the unblurred one, and (once it's done) the share
-    # of each clip in which the tracker knew where the athlete is. In the rest they are blurred too.
-    original_url: str | None = None
-    sharp_shares: list[float] | None = None
+    original_url: str | None = None  # only for a blurred reel: the secret address of the unblurred one

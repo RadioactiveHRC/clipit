@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createReel, describeError, getPlayer, isConflict, listReels, type Play } from "@/lib/api";
 import { formatClockTenths, formatLength } from "@/lib/format";
-import { rememberFilm } from "@/lib/myReels";
+import { rememberReel } from "@/lib/myReels";
 import { checkPlayer, EMPTY_FORM, toForm, type PlayerErrors, type PlayerForm } from "@/lib/playerInfo";
 import { playLength, reelBlocker, TITLE_CARD_SECONDS, totalClipSeconds } from "@/lib/playsMath";
 import { fieldId, PlayerFields } from "@/components/PlayerFields";
@@ -29,8 +29,10 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
   const router = useRouter();
   const idPrefix = `player-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const reasonId = `${idPrefix}-reason`;
+  const blurHintId = `${idPrefix}-blur-hint`;
   const [form, setForm] = useState<PlayerForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<PlayerErrors>({});
+  const [blurOthers, setBlurOthers] = useState(true); // on unless you say no: the others never chose to be online
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busyReelId, setBusyReelId] = useState<string | null>(null); // the reel already being made, after a 409
@@ -84,8 +86,13 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
     setSubmitError(null);
     setBusyReelId(null);
     try {
-      const reel = await createReel(videoId, player, plays.map((play) => play.id), playsFoundAt);
-      rememberFilm(reel.reel_id, videoId); // gives the reel page its "Back to your plays" link
+      const reel = await createReel(videoId, {
+        player,
+        play_ids: plays.map((play) => play.id),
+        plays_created_at: playsFoundAt,
+        blur_others: blurOthers,
+      });
+      rememberReel(reel); // gives the reel page your unblurred reel and its "Back to your plays" link
       router.push(`/reels/${encodeURIComponent(reel.reel_id)}`); // keep "Starting…" until it opens
     } catch (err) {
       setSubmitting(false);
@@ -97,7 +104,7 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
       setSubmitError("A reel for this video is already being made. Wait for it to finish, then make another one.");
       try {
         const busy = (await listReels(videoId)).find((reel) => reel.status === "rendering");
-        if (busy) rememberFilm(busy.reel_id, videoId);
+        if (busy) rememberReel(busy);
         setBusyReelId(busy?.reel_id ?? null);
       } catch {
         // The link is a bonus; the message above already explains what happened.
@@ -180,6 +187,25 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
 
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <PlayerFields idPrefix={idPrefix} form={form} errors={errors} disabled={submitting} onChange={change} />
+        <div className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            id={`${idPrefix}-blur`}
+            checked={blurOthers}
+            disabled={submitting}
+            onChange={(event) => setBlurOthers(event.target.checked)}
+            aria-describedby={blurHintId}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600 focus-visible:ring-4 focus-visible:ring-emerald-300 focus-visible:outline-none"
+          />
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${idPrefix}-blur`} className="text-sm font-medium text-slate-800">
+              On the public verify page, keep only me sharp
+            </label>
+            <p id={blurHintId} className="text-xs text-slate-500">
+              Everything else goes soft there, even the ball. The reel you download isn&apos;t blurred.
+            </p>
+          </div>
+        </div>
         <div className="flex flex-col items-start gap-2">
           <button
             type="submit"

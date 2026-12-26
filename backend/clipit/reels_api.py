@@ -377,6 +377,6 @@ def list_reels(video_id: str) -> list[dict]:
     return [_for_owner(reel) for reel in saved]
 
 
-@router.get("/reels/{reel_id}", response_model=PublicReel)
+@router.get("/reels/{reel_id}", response_model=PublicReel, response_model_exclude_unset=True)
 def get_reel(reel_id: str) -> dict:
     return load_reel(get_storage(), reel_id)

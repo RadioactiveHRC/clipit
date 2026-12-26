@@ -101,8 +101,8 @@ export function CheckResults({ result, headingRef }: { result: CheckResult; head
         <p className="text-xs text-slate-500">
           Your file: {formatClockTenths(result.upload.duration)} long, {result.upload.width}×{result.upload.height}.
           Every frame is compared. Two pictures count as the same when at most {result.threshold} of their 64
-          fingerprint bits differ, which allows for re-compression and resizing but not for edits. Only the picture
-          is checked, not the sound.
+          fingerprint bits differ, which allows for re-compression, resizing and blurring. Only the broad picture is
+          compared: small details aren&apos;t, including who is sharp in a blurred copy, and neither is the sound.
         </p>
       </div>
     </section>

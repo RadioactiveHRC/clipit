@@ -1,27 +1,32 @@
-// Which game film each of YOUR reels came from, remembered in this browser only.
+// What this browser remembers about YOUR reels: which game film each one came from, and where the
+// unblurred one is when the public one is blurred.
 //
-// The reel page needs it for "Back to your plays". It must not be in the page's address: people share
-// a reel by copying the address bar, and whoever has the film's id can open the whole game.
+// The reel page needs both, but they must not be in the page's address: people share a reel by copying
+// the address bar. Whoever has the film's id can open the whole game, and the unblurred reel shows everybody.
 
 import { useSyncExternalStore } from "react";
+import type { Reel } from "@/lib/api";
 
 const FILM_ID = /^[0-9a-f]{12}$/; // game film ids are 12 lowercase hex characters
+const ORIGINAL = /^\/api\/reels\/[a-z0-9]{10}\/original\/[A-Za-z0-9_-]+\.mp4$/;
 
-const storageKey = (reelId: string) => `clipit:film-of:${reelId}`;
+const filmKey = (reelId: string) => `clipit:film-of:${reelId}`;
+const originalKey = (reelId: string) => `clipit:original-of:${reelId}`;
 
 /** Called wherever the owner makes a reel or sees it in their list. */
-export function rememberFilm(reelId: string, videoId: string): void {
+export function rememberReel(reel: Reel): void {
   try {
-    window.localStorage.setItem(storageKey(reelId), videoId);
+    window.localStorage.setItem(filmKey(reel.reel_id), reel.video_id);
+    if (reel.original_url) window.localStorage.setItem(originalKey(reel.reel_id), reel.original_url);
   } catch {
-    // Private browsing or full storage: the reel page just won't have its "Back to your plays" link.
+    // Private browsing or full storage: the reel page then shows what everybody with the link sees.
   }
 }
 
-function readFilm(reelId: string): string | null {
+function read(key: string, shape: RegExp): string | null {
   try {
-    const saved = window.localStorage.getItem(storageKey(reelId));
-    return saved !== null && FILM_ID.test(saved) ? saved : null;
+    const saved = window.localStorage.getItem(key);
+    return saved !== null && shape.test(saved) ? saved : null;
   } catch {
     return null;
   }
@@ -33,11 +38,22 @@ function onChange(callback: () => void): () => void {
   return () => window.removeEventListener("storage", callback);
 }
 
-/** The film this reel was cut from, or null (someone else's reel, or a page drawn on the server). */
+// Both are null for someone else's reel, and while the page is drawn on the server.
+
+/** The film this reel was cut from. */
 export function useFilmOf(reelId: string): string | null {
   return useSyncExternalStore(
     onChange,
-    () => readFilm(reelId),
+    () => read(filmKey(reelId), FILM_ID),
+    () => null,
+  );
+}
+
+/** Where the unblurred reel is (a path on the API), if the public one is blurred. */
+export function useOriginalOf(reelId: string): string | null {
+  return useSyncExternalStore(
+    onChange,
+    () => read(originalKey(reelId), ORIGINAL),
     () => null,
   );
 }

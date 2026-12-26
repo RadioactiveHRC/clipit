@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { describeError, getReel, isNotFound, isValidReelId, type Job, type PublicReel } from "@/lib/api";
-import { useFilmOf } from "@/lib/myReels";
+import { useFilmOf, useOriginalOf } from "@/lib/myReels";
 import { useReelPolling } from "@/lib/useReelPolling";
 import { JobProgress } from "@/components/JobProgress";
 import { ReelDone } from "@/components/ReelDone";
@@ -42,7 +42,8 @@ export default function ReelView({ reelId }: { reelId: string }) {
   const [reel, setReel] = useState<PublicReel | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const connectionError = useReelPolling(reel, setReel);
-  const videoId = useFilmOf(reelId); // only the owner's browser knows this
+  const videoId = useFilmOf(reelId); // only the owner's browser knows these two
+  const originalUrl = useOriginalOf(reelId);
 
   useEffect(() => {
     if (!validId) return;
@@ -112,7 +113,8 @@ export default function ReelView({ reelId }: { reelId: string }) {
           </h2>
           <p className="text-slate-600">
             Cutting each clip from the original film, adding the &ldquo;Verified by ClipIt&rdquo; badge, and joining
-            them after your title card. You can leave this page: the reel keeps going.
+            them after your title card.{reel.blur_others && " Blurring everybody else for the public page takes the longest."}{" "}
+            You can leave this page: the reel keeps going.
           </p>
         </div>
         <JobProgress job={renderingJob(reel)} label="Making your reel" connectionError={connectionError} />
@@ -125,5 +127,5 @@ export default function ReelView({ reelId }: { reelId: string }) {
     );
   }
 
-  return <ReelDone reel={reel} playsHref={playsHref} />;
+  return <ReelDone reel={reel} playsHref={playsHref} originalUrl={reel.blur_others ? originalUrl : null} />;
 }

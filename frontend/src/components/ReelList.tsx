@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { describeError, listReels, reelThumbUrl, type Reel, type ReelStatus } from "@/lib/api";
 import { formatClockTenths, formatMadeAt } from "@/lib/format";
-import { rememberFilm } from "@/lib/myReels";
+import { rememberReel } from "@/lib/myReels";
 
 const STATUS_BADGE: Record<ReelStatus, { label: string; style: string }> = {
   rendering: { label: "Being made", style: "bg-amber-100 text-amber-900" },
@@ -27,7 +27,7 @@ export function ReelList({ videoId }: { videoId: string }) {
     listReels(videoId).then(
       (list) => {
         if (cancelled) return;
-        list.forEach((reel) => rememberFilm(reel.reel_id, videoId)); // for the reel page's way back here
+        list.forEach(rememberReel); // for the reel page: its way back here, and your unblurred reel
         setReels(list);
       },
       (err) => {

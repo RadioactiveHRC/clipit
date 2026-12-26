@@ -80,7 +80,8 @@ export default function Home() {
                 If an edit is tiny: one digit on the title card, a flash shorter than 0.15 seconds, or about a second
                 swapped for nearly the same moment.
               </li>
-              <li>Much about a cropped, filtered or very blurry copy. ClipIt then says it can&apos;t tell.</li>
+              <li>If something small inside the picture was changed, like the ball or one player.</li>
+              <li>Much about a cropped or filtered copy. ClipIt then says it can&apos;t tell.</li>
             </Card>
           </div>
         </Section>
@@ -91,7 +92,7 @@ export default function Home() {
             <Fact title="The full game stays private.">A verify page shows only the seconds that are in the reel.</Fact>
             <Fact title="Checked videos are deleted.">A reel you upload to check is removed as soon as the check is done.</Fact>
             <Fact title="No outside AI service.">Finding and following players happens on the computer that runs ClipIt.</Fact>
-            <Fact title="Other players are visible.">Your clips show whoever was on the field, so share a link the way you&apos;d share the video itself.</Fact>
+            <Fact title="Other players can be blurred.">Leave the box ticked and your verify page keeps only you sharp. The reel you download still shows everybody.</Fact>
           </ul>
         </Section>
       </div>

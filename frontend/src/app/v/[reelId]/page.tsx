@@ -31,7 +31,7 @@ export default function VerifyPage({ params }: PageProps<"/v/[reelId]">) {
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Where does this reel come from?</h1>
         <p className="max-w-2xl text-slate-600">
           ClipIt keeps a signed record of where in the full game film each clip was cut from. Below you can see if
-          that record is intact, and watch every clip next to the original footage.
+          that record is intact, and watch every clip next to the same moment of the game film.
         </p>
       </header>
 

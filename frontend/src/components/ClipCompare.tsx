@@ -14,6 +14,7 @@ type ClipCompareProps = {
   width: number; // the reel's size, so both players get the right shape before they load
   height: number;
   signed: boolean; // false when the signature is broken: then the times are only a claim
+  blurred: boolean; // both videos are copies in which everybody but the athlete is blurred
 };
 
 /** Move a video to time t and wait until the picture there is ready (or give up after 3 s). */
@@ -46,7 +47,7 @@ async function start(video: HTMLVideoElement): Promise<void> {
  * One clip from the reel next to the same moment cut from the full game film.
  * Side by side on wide screens, stacked on phones. "Play both" starts them together.
  */
-export function ClipCompare({ clip, number, reelUrl, width, height, signed }: ClipCompareProps) {
+export function ClipCompare({ clip, number, reelUrl, width, height, signed, blurred }: ClipCompareProps) {
   const reelRef = useRef<HTMLVideoElement>(null);
   const sourceRef = useRef<HTMLVideoElement>(null);
   usePauseWhenHidden(reelRef);
@@ -109,6 +110,7 @@ export function ClipCompare({ clip, number, reelUrl, width, height, signed }: Cl
     setStarting(false);
   }
 
+  const copy = blurred ? " (blurred copy)" : "";
   const videoStyle = { aspectRatio: `${width} / ${height}` };
   const videoClass = "block w-full rounded-lg bg-black";
 
@@ -134,7 +136,7 @@ export function ClipCompare({ clip, number, reelUrl, width, height, signed }: Cl
       <div className="grid gap-3 sm:grid-cols-2">
         <figure className="flex min-w-0 flex-col gap-1.5">
           <figcaption className="text-sm font-semibold text-slate-700">
-            In the reel{" "}
+            In the reel{copy}{" "}
             <span className="font-normal text-slate-500">
               · {formatClockTenths(clip.reel_start)}–{formatClockTenths(clip.reel_end)}
             </span>
@@ -148,13 +150,13 @@ export function ClipCompare({ clip, number, reelUrl, width, height, signed }: Cl
             preload="metadata"
             className={videoClass}
             style={videoStyle}
-            aria-label={`Clip ${number} as it appears in the reel`}
+            aria-label={`Clip ${number} as it appears in the reel${copy}`}
           >
             Your browser can&apos;t play this video.
           </video>
         </figure>
         <figure className="flex min-w-0 flex-col gap-1.5">
-          <figcaption className="text-sm font-semibold text-slate-700">In the full game film</figcaption>
+          <figcaption className="text-sm font-semibold text-slate-700">In the full game film{copy}</figcaption>
           <video
             ref={sourceRef}
             src={apiFileUrl(clip.source_video_url)}
@@ -163,7 +165,7 @@ export function ClipCompare({ clip, number, reelUrl, width, height, signed }: Cl
             preload="metadata"
             className={videoClass}
             style={videoStyle}
-            aria-label={`Clip ${number} cut straight from the full game film, ${range}`}
+            aria-label={`The same moment in the full game film${copy}, ${range}`}
           >
             Your browser can&apos;t play this video.
           </video>
