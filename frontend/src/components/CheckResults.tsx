@@ -98,6 +98,12 @@ export function CheckResults({ result, headingRef }: { result: CheckResult; head
             Open this reel&apos;s verify page
           </Link>
         )}
+        {player && !result.reel_id && (
+          <p className="text-sm text-slate-700">
+            There is also a blurred reel of this game, so we don&apos;t link to this one from here. If it was sent to
+            you, use the verify link on its badge.
+          </p>
+        )}
         <p className="text-xs text-slate-500">
           Your file: {formatClockTenths(result.upload.duration)} long, {result.upload.width}×{result.upload.height}.
           Every frame is compared. Two pictures count as the same when at most {result.threshold} of their 64

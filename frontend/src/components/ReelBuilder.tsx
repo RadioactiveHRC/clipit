@@ -200,10 +200,11 @@ export function ReelBuilder({ videoId, plays, playsFoundAt, onMove, onPreview }:
           />
           <div className="flex flex-col gap-1">
             <label htmlFor={`${idPrefix}-blur`} className="text-sm font-medium text-slate-800">
-              On the public verify page, keep only me sharp
+              On the public verify page, blur the other players
             </label>
             <p id={blurHintId} className="text-xs text-slate-500">
-              Everything else goes soft there, even the ball. The reel you download isn&apos;t blurred.
+              Everything around you goes soft there, even the ball. People right next to you can stay sharp. The reel
+              you download isn&apos;t blurred.
             </p>
           </div>
         </div>

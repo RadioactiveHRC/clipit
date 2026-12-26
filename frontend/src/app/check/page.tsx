@@ -20,8 +20,8 @@ export default function CheckPage({ searchParams }: PageProps<"/check">) {
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Check a highlight reel</h1>
         <p className="max-w-2xl text-slate-600">
           Got a highlight video from a player? Upload it here. ClipIt compares its frames with the reel&apos;s signed
-          record of the full game film, so you can see whether any clip was edited, swapped, or added, even if the
-          video was re-compressed or resized since.
+          record of the full game film, so you can see whether a clip was cut, swapped or added, even if the video was
+          re-compressed or resized since. It can miss small changes inside the picture, like one player or the ball.
         </p>
       </header>
 

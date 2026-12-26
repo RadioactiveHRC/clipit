@@ -1,20 +1,22 @@
-import { listOfClips, mostlyLostClips } from "@/lib/blurMath";
+import { listOfClips, partlyLostClips } from "@/lib/blurMath";
 
 // What we tell people about a blurred reel. Each of them sees something else, so each gets their own note.
 
 /** On the reel page, for the athlete: this one isn't blurred, but the public one is. */
 export function OwnerBlurNote({ sharpShares }: { sharpShares: number[] }) {
-  const lost = mostlyLostClips(sharpShares);
+  const lost = partlyLostClips(sharpShares);
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
       <p>
         <strong className="font-semibold text-slate-900">This is your own copy: nobody is blurred in it.</strong>{" "}
         People who open your link see the blurred one.
       </p>
-      <p>Download it now. Later you can only get it from your plays page or this browser, so bookmark that page.</p>
+      <p>
+        Download it now. Later you can only get it in this browser or from your plays page, so bookmark your plays page.
+      </p>
       {lost.length > 0 && (
         <p>
-          We lost you for most of {listOfClips(lost)}, so you&apos;re blurred there too on the public page.
+          We lost you for part of {listOfClips(lost)}, so you&apos;re blurred there too on the public page.
         </p>
       )}
     </div>
@@ -39,8 +41,8 @@ export function VerifyBlurNote() {
         <strong className="font-semibold text-slate-900">
           This page is blurred, except around the player this reel follows.
         </strong>{" "}
-        People right next to them can still be sharp, and where ClipIt lost the player, everyone is blurred. ClipIt
-        doesn&apos;t check who anybody is.
+        People right next to them or behind them can still be sharp, and where ClipIt lost the player, everyone is
+        blurred. ClipIt doesn&apos;t check who anybody is.
       </p>
       <p>
         The signed record was made from the unblurred film, and &ldquo;Check a copy&rdquo; compares with that record.

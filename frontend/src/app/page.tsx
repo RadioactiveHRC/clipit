@@ -92,7 +92,7 @@ export default function Home() {
             <Fact title="The full game stays private.">A verify page shows only the seconds that are in the reel.</Fact>
             <Fact title="Checked videos are deleted.">A reel you upload to check is removed as soon as the check is done.</Fact>
             <Fact title="No outside AI service.">Finding and following players happens on the computer that runs ClipIt.</Fact>
-            <Fact title="Other players can be blurred.">Leave the box ticked and your verify page keeps only you sharp. The reel you download still shows everybody.</Fact>
+            <Fact title="Other players can be blurred.">Leave the box ticked and your verify page blurs everybody except you and people right next to you. The reel you download still shows everybody.</Fact>
           </ul>
         </Section>
       </div>
