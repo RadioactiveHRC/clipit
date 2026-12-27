@@ -5,7 +5,7 @@ import weakref
 
 import pytest
 
-from clipit import track_api
+from clipit import scratch, track_api
 from clipit.detection_pass import detections_key, save_detections
 from clipit.storage import LocalStorage
 from tests import m4_game
@@ -16,6 +16,45 @@ VIDEO = "0123456789ab"
 @pytest.fixture
 def disk(tmp_path) -> LocalStorage:
     return LocalStorage(tmp_path / "storage")
+
+
+# --- An upload that was cut off when the server was killed ---
+
+
+def write(store: LocalStorage, key: str) -> str:
+    with store.open_write(key) as f:
+        f.write(b"film")
+    return key
+
+
+def cut_off(store: LocalStorage, key: str):
+    """What stays on disk when the server is killed (not stopped) while it writes this file."""
+    path = store.local_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    left = path.with_name(f".{path.name}.2a9ae2e8.part")
+    left.write_bytes(b"half a film")
+    return left
+
+
+def test_a_half_uploaded_film_is_gone_after_a_restart(disk):
+    left = cut_off(disk, f"videos/{VIDEO}/source.mp4")
+    scratch.clean_unfinished(disk)
+    assert not left.exists()
+    assert not disk.exists(f"videos/{VIDEO}")  # nothing else was in its folder
+
+
+def test_cleaning_up_never_touches_a_finished_film(disk):
+    """An iPhone film is saved as source.mov: "no source.mp4" doesn't mean "unfinished"."""
+    kept = [write(disk, f"videos/{VIDEO}/{name}") for name in ("source.mov", "meta.json", "notes.part")]
+    kept.append(write(disk, "reels/k3j9x2m4qa/reel.mp4"))
+    left = [cut_off(disk, f"videos/{VIDEO}/frames/2000.jpg"), cut_off(disk, "reels/k3j9x2m4qa/source-0.mp4")]
+    scratch.clean_unfinished(disk)
+    assert all(disk.exists(key) for key in kept)
+    assert not any(path.exists() for path in left)
+
+
+def test_cleaning_up_an_empty_storage_is_fine(disk):
+    scratch.clean_unfinished(disk)
 
 
 # --- Memory ---

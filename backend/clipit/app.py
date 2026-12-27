@@ -25,6 +25,7 @@ from .storage import get_storage
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scratch.clean_scratch()  # half-made reels/debug videos from a render the last run never finished
+    scratch.clean_unfinished()  # half an upload, if the server was killed in the middle of it
     # Make the signing key now, not in the middle of a render. (If it went missing after reels were
     # signed, this stops the server with a clear message instead of quietly making a new one.)
     signing.load_or_create_key(get_storage())
