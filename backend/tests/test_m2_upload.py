@@ -246,7 +246,7 @@ def test_upload_over_limit_is_caught_while_streaming(client, store, post_video, 
     monkeypatch.setattr(videos, "FORM_OVERHEAD_BYTES", 10**9)
     response = post_video(sample_video)
     assert response.status_code == 413
-    assert "MB" in response.json()["detail"]
+    assert "The limit is 12 GB" in response.json()["detail"]
     assert stored_videos(store) == []
 
 
@@ -256,6 +256,27 @@ def test_upload_over_limit_is_refused_from_the_size_header(client, store, post_v
     big = tmp_path / "big.mp4"
     big.write_bytes(b"\0" * 5000)
     assert post_video(big).status_code == 413
+    assert stored_videos(store) == []
+
+
+def test_a_phones_whole_game_fits():
+    """90 minutes at 1080p are about 11,700 MB. The old limit of 2 GB shut out nearly every full game."""
+    assert videos.MAX_UPLOAD_MB >= 90 * 130
+
+
+def test_the_limit_is_said_in_a_way_people_understand(monkeypatch):
+    assert "The limit is 12 GB. Upload each half" in videos.too_large_message()
+    monkeypatch.setattr(videos, "MAX_UPLOAD_MB", 500)
+    assert "The limit is 500 MB." in videos.too_large_message()
+
+
+def test_a_film_that_doesnt_fit_on_the_disk_is_refused(client, store, post_video, tmp_path, monkeypatch):
+    monkeypatch.setattr(type(store), "free_bytes", lambda self: 1000)
+    big = tmp_path / "big.mp4"
+    big.write_bytes(b"\0" * 5000)
+    response = post_video(big)
+    assert response.status_code == 507
+    assert "free space" in response.json()["detail"]
     assert stored_videos(store) == []
 
 

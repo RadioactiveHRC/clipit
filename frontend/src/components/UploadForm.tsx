@@ -28,7 +28,7 @@ function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** 2048 -> "2 GB", 500 -> "500 MB". */
+/** 12288 -> "12 GB", 500 -> "500 MB". */
 function formatLimit(maxMb: number): string {
   if (maxMb >= 1024) return `${Number((maxMb / 1024).toFixed(1))} GB`;
   return `${maxMb} MB`;
@@ -47,7 +47,8 @@ function validateFile(file: File, config: UploadConfig): string | null {
   }
   if (file.size === 0) return "That file is empty. Please choose another one.";
   if (file.size > config.max_upload_mb * MB) {
-    return `That file is ${formatBytes(file.size)}. The limit is ${formatLimit(config.max_upload_mb)}.`;
+    const limit = formatLimit(config.max_upload_mb);
+    return `That file is ${formatBytes(file.size)}. The limit is ${limit}. Upload each half of the game by itself.`;
   }
   return null;
 }

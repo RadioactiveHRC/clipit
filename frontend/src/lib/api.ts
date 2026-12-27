@@ -51,7 +51,7 @@ export type UploadConfig = {
 };
 
 // Used when the backend is not running, so the upload page can still explain the rules.
-export const DEFAULT_CONFIG: UploadConfig = { max_upload_mb: 2048, accepted: [".mp4", ".mov"] };
+export const DEFAULT_CONFIG: UploadConfig = { max_upload_mb: 12 * 1024, accepted: [".mp4", ".mov"] };
 
 // ---- Milestone 3: tracking ----
 

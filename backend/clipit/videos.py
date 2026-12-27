@@ -30,10 +30,12 @@ router = APIRouter(prefix="/api")
 
 ACCEPTED_EXTENSIONS = (".mp4", ".mov")
 CONTENT_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
-MAX_UPLOAD_MB = int(os.environ.get("CLIPIT_MAX_UPLOAD_MB", "2048"))
+# A phone films about 130 MB a minute at 1080p, so 90 minutes are close to 12 GB.
+MAX_UPLOAD_MB = int(os.environ.get("CLIPIT_MAX_UPLOAD_MB", str(12 * 1024)))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 # A multipart upload adds a little extra around the file (field name, boundaries).
 FORM_OVERHEAD_BYTES = 64 * 1024
+NO_ROOM_MESSAGE = "There isn't enough free space for that video on this computer. Free some up and try again."
 NO_FILE_MESSAGE = 'Send the video in a form field named "file".'
 DEFAULT_FRAME_T = 2.0
 END_MARGIN_S = 0.05  # stay just before the very end, where the last frame can be missing
@@ -122,7 +124,8 @@ def snap_time(t: float, duration: float) -> float:
 
 
 def too_large_message() -> str:
-    return f"That video is too big. The limit is {MAX_UPLOAD_MB} MB."
+    size = f"{MAX_UPLOAD_MB / 1024:g} GB" if MAX_UPLOAD_MB >= 1024 else f"{MAX_UPLOAD_MB} MB"
+    return f"That video is too big. The limit is {size}. Upload each half of the game by itself."
 
 
 # --- Loading what we saved ---
@@ -199,7 +202,7 @@ def people_at(store: Storage, meta: dict, t: float) -> dict:
 
 @router.get("/config", response_model=UploadConfig)
 def upload_config() -> dict:
-    """Upload rules, so the website can warn about a bad file before sending 2 GB."""
+    """Upload rules, so the website can warn about a bad file before sending gigabytes."""
     return {"max_upload_mb": MAX_UPLOAD_MB, "accepted": list(ACCEPTED_EXTENSIONS)}
 
 
@@ -208,7 +211,7 @@ async def receive_file(request: Request, store: Storage, video_id: str) -> tuple
 
     Returns the cleaned filename and the fingerprint. The video is written to disk once, with no
     temporary copy, and a bad or too-big upload is refused the moment we can tell, not after all
-    2 GB have arrived.
+    of it has arrived.
     """
     try:
         reader = FileFieldReader(request.headers.get("content-type", ""))
@@ -257,6 +260,8 @@ async def upload_video(request: Request) -> dict:
         raise HTTPException(413, too_large_message())
 
     store = get_storage()
+    if declared.isdigit() and int(declared) > store.free_bytes():
+        raise HTTPException(507, NO_ROOM_MESSAGE)
     video_id = secrets.token_hex(6)
     while store.exists(video_folder(video_id)):  # practically never happens, but cheap to check
         video_id = secrets.token_hex(6)

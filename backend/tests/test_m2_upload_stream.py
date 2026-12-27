@@ -1,4 +1,4 @@
-"""Milestone 2: uploads are read as they stream in, so a 2 GB film is refused early and saved only once."""
+"""Milestone 2: uploads are read as they stream in, so a huge film is refused early and saved only once."""
 
 import asyncio
 import os
@@ -60,7 +60,7 @@ def test_upload_without_size_header_is_stopped_once_past_the_limit(store, monkey
     monkeypatch.setattr(videos, "MAX_UPLOAD_BYTES", 1024 * 1024)
     response, pulled = post_streamed(film_upload("game.mp4", megabytes=64))
     assert response.status_code == 413
-    assert "MB" in response.json()["detail"]
+    assert "The limit is 12 GB" in response.json()["detail"]
     assert pulled <= 3  # the form header and about 1 MB of video, not all 64 MB
     assert nothing_stored(store)
 

@@ -1,4 +1,4 @@
-"""Reading a browser upload as it streams in, so a 2 GB game film is never held in memory or copied twice.
+"""Reading a browser upload as it streams in, so a 10 GB game film is never held in memory or copied twice.
 
 The upload endpoints (game films in videos.py, "Check a reel" in verify_api.py) use these pieces:
     limited_body      hands over the request body in the pieces the network delivers, and stops

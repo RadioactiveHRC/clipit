@@ -8,7 +8,7 @@ later steps (and recruiters) can prove which original file a clip was cut from.
 import hashlib
 from pathlib import Path
 
-# Read 1 MB at a time, so even a 2 GB video never has to fit in memory.
+# Read 1 MB at a time, so even a 10 GB video never has to fit in memory.
 CHUNK_SIZE = 1024 * 1024
 
 

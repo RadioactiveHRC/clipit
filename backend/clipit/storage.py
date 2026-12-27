@@ -64,6 +64,10 @@ class Storage(ABC):
     def delete(self, key: str) -> None:
         """Delete one file, or a whole folder of files. Deleting something missing is fine."""
 
+    @abstractmethod
+    def free_bytes(self) -> int:
+        """How much more fits."""
+
     def write_json(self, key: str, obj: Any) -> None:
         with self.open_write(key) as f:
             f.write(json.dumps(obj, indent=2).encode("utf-8"))
@@ -111,6 +115,10 @@ class LocalStorage(Storage):
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
+
+    def free_bytes(self) -> int:
+        self.root.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(self.root).free
 
 
 _current: Storage | None = None
