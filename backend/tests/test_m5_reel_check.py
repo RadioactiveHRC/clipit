@@ -285,6 +285,14 @@ def test_a_title_card_from_another_reel_is_not_verified():
     assert "title card" in result["summary"] and result["unexplained"] == []
 
 
+def test_one_lookalike_frame_does_not_make_another_card_match():
+    """Of another athlete's card, often only a frame or two are close enough to be compared. A glitch is a
+    wrong frame among right ones, so without a right one this must not say "the title card matches"."""
+    frames = [Card(nudge(CARD.hash, 3), RENAMED)] + FOREIGN[: TITLE - 1] + reel_frames()[TITLE:]
+    result = check(frames)
+    assert result["verdict"] == "altered" and result["title_card"]["status"] == "changed"
+
+
 def test_footage_in_place_of_the_title_card_is_unexplained():
     result = check(FOREIGN[:TITLE] + reel_frames()[TITLE:])
     assert statuses(result) == ["match", "match"] and result["verdict"] == "altered"

@@ -1,18 +1,12 @@
-"""Milestone 5 (builder's tests): reading an uploaded copy (upload_frames.py) and title cards
-(title_card.py), on real video files.
+"""Milestone 5 (builder's tests): reading an uploaded copy (upload_frames.py), on real video files.
 
-Copies squeezed into a square or tall video get black bars; those are found and cut off for a second
-look. Title cards are compared square by square, so another athlete's card never passes.
+Copies squeezed into a square or tall video get black bars; those are found and cut off for a second look.
 """
-
-import base64
-from fractions import Fraction
 
 import numpy as np
 import pytest
 
-from clipit import fingerprint as fp
-from clipit import overlays, reel_check, reel_render, title_card, upload_frames
+from clipit import reel_check, upload_frames
 from clipit.hashing import sha256_file
 from tests import m5_spec_helpers as m5
 from tests.videos import make_test_video
@@ -95,115 +89,3 @@ def test_a_copy_with_black_bars_still_checks_out(game, tmp_path, pad, bars):
     result = reel_check.check_video(copy, game.verify["a"]["manifest"])
     assert result["verdict"] == "verified", result
     assert result["title_card"]["status"] == "match"
-
-
-# --- Title cards ---
-
-
-def test_a_title_card_picture_round_trips_as_text():
-    small = np.random.default_rng(1).integers(0, 256, size=(64, 64)).astype(np.uint8)
-    assert np.array_equal(title_card.picture_from_text(title_card.picture_text(small)), small)
-
-
-@pytest.mark.parametrize("bad", ["", "not base64!", base64.b64encode(b"short").decode(), 12, None])
-def test_a_title_card_picture_must_be_64_by_64_base64(bad):
-    with pytest.raises(ValueError):
-        title_card.picture_from_text(bad)
-
-
-def test_the_signed_title_card_is_the_reels_own_card(game):
-    reel = game.verify["a"]["manifest"]["reel"]
-    signed = title_card.picture_from_text(reel["title_card"]["picture"])
-    frames = m5.read_frames(game.paths["a"])
-    title = round(reel["title_card_seconds"] * m5.FPS)
-    for frame in frames[:title]:
-        small = fp.shrink(frame)
-        assert title_card.compare_cards(small, signed) == title_card.MATCH
-        washed_out = (small * 0.85 + 25).astype(np.uint8)  # less contrast, brighter blacks
-        assert title_card.compare_cards(washed_out, signed) == title_card.MATCH
-    first_clip = fp.shrink(frames[title + 1])
-    assert title_card.compare_cards(first_clip, signed) != title_card.MATCH
-
-
-def card_picture(tmp_path, player: dict, *filters: str) -> np.ndarray:
-    """A title card as a copy shows it: drawn, saved as video with these ffmpeg options, read back."""
-    png, clean, copy = tmp_path / "card.png", tmp_path / "clean.mp4", tmp_path / "copy.mp4"
-    overlays.title_card((1280, 720), player, "localhost:3000/v/k3j9x2m4qa").save(png)
-    reel_render.render_title(png, clean, Fraction(30), 15)
-    m5.transform(clean, copy, *filters)
-    return fp.shrink(m5.read_frames(copy)[5])
-
-
-GOOD, TERRIBLE = ("-crf", "28"), ("-vf", "scale=320:180", "-crf", "46")
-CROPPED = ("-vf", "crop=iw*0.96:ih*0.96,scale=1280:720", "-crf", "20")
-
-
-@pytest.mark.parametrize(
-    "change, copy, expected",
-    [
-        ({}, GOOD, "match"),
-        ({"name": "Juan Martínez"}, GOOD, "changed"),
-        ({"number": "7"}, GOOD, "changed"),
-        ({}, TERRIBLE, "unclear"),  # the right card, but too smeared to read: not an accusation
-        ({"number": "7"}, TERRIBLE, "unclear"),
-        ({"name": "Juan Martínez"}, TERRIBLE, "changed"),  # so different that it shows anyway
-        ({}, CROPPED, "unclear"),
-    ],
-)
-def test_comparing_title_cards(tmp_path, change, copy, expected):
-    player = {"name": "José Martínez", "number": "10", "position": "Midfielder", "grad_year": 2028}
-    signed = card_picture(tmp_path, player, "-crf", "16")
-    seen = card_picture(tmp_path, {**player, **change}, *copy)
-    assert title_card.compare_cards(seen, signed) == expected
-
-
-def test_another_athletes_card_is_not_the_same_card(tmp_path, game):
-    """A reel for someone else: the same layout and colors, other words on it."""
-    other = dict(m5.PLAYER, name="Ava Chen", number="7")
-    store = game.store
-    with m5.client_for(store) as client:
-        reel = client.post(
-            f"/api/videos/{game.video_id}/reels", json={"player": other, "play_ids": ["p1"]}
-        ).json()
-        path = tmp_path / "other.mp4"
-        path.write_bytes(client.get(f"/api/reels/{reel['reel_id']}/reel.mp4").content)
-    theirs = fp.shrink(m5.read_frames(path)[5])
-    ours = title_card.picture_from_text(game.verify["a"]["manifest"]["reel"]["title_card"]["picture"])
-    assert title_card.compare_cards(theirs, ours) == title_card.CHANGED
-
-
-SHAPES = [(1280, 720), (640, 360), (960, 720), (406, 720), (720, 1280)]
-ADDRESSES = ["k3j9x2m4qa", "iiiiiiiiii", "mwmwmwmwmw"]  # any address, the narrowest and the widest
-
-
-def drawn_card(size: tuple[int, int], reel_id: str, **change) -> np.ndarray:
-    player = {"name": "José Martínez", "number": "10", "position": "Midfielder", "grad_year": 2028, **change}
-    card = overlays.title_card(size, player, f"localhost:3000/v/{reel_id}").convert("RGB")
-    return fp.shrink(np.asarray(card)[:, :, ::-1])
-
-
-@pytest.mark.parametrize("address", ADDRESSES)
-@pytest.mark.parametrize("size", SHAPES)
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"name": "Ava Chen", "number": "7"},
-        {"name": "Juan Martínez"},
-        {"number": "7"},
-        {"number": "", "position": "", "grad_year": None},
-    ],
-)
-def test_a_card_from_another_reel_is_changed_whatever_its_address_is(size, address, change):
-    """Every reel has its own random address on the card. It must not decide what we say about the name."""
-    signed, seen = drawn_card(size, ADDRESSES[0]), drawn_card(size, address, **change)
-    assert title_card.compare_cards(seen, signed) == title_card.CHANGED
-
-
-@pytest.mark.parametrize("size", SHAPES)
-def test_the_fixed_words_look_the_same_on_every_card(size):
-    """compare_cards uses them to find out how bad a copy is, so nothing may push them around."""
-    cards = [drawn_card(size, address) for address in ADDRESSES]
-    cards.append(drawn_card(size, "a", name="Bo", position=""))
-    words = [card[title_card.WORDS_ROWS].astype(int) for card in cards]
-    assert all(np.abs(other - words[0]).max() <= 1 for other in words[1:])
-    assert np.ptp(words[0]) > 60  # and they really are in these rows

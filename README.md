@@ -182,12 +182,19 @@ name on the title card), and measured both. All of them came from test games we 
 | --- | --- | --- |
 | Two pictures are the same if at most **8 of 64** phash bits differ | 0 to 4 bits, up to 10 on a few frames when the colors were converted badly | another video: 18 or more. Mirrored: 16 or more |
 | Up to **0.15 s** of wrong frames in any 2 seconds is forgiven as a glitch | at most 0.13 s | the shortest insert we tried that shows anything: 0.27 s |
-| The title card is the same if no square of its 64 x 64 picture is more than **40** (of 255) off | 0 to 32 | another name: 58 or more |
-| It was "changed" only if it's more than **6 times** as far off as the words "Verified by ClipIt" on it | at most 6.0 times, in 1,536 copies, most of them terrible on purpose | another reel's card: more than 6 times in 695 of 714 normal copies |
+| The title card is the same if no square of its 64 x 64 picture is more than **40** (of 255) off | 6 to 38 in ordinary copies | another athlete's card: 99 or more. One other letter in a long name can be as little as 15 |
+| It was "changed" only if the athlete's details are more than **6 times** as far off as the words "Verified by ClipIt" | 19 of 2,550 copies were wrongly called changed, all of them too smeared to read | another athlete's card: 1,997 of 2,010 "changed", 13 "can't be compared" |
 
-Why the last rule? A square can be far off because the name was changed, or because the copy is bad. The words
-"Verified by ClipIt" are in the same place on every card, so they show how bad the copy is. If that alone could
-explain the difference, ClipIt says "can't be compared" and accuses nobody.
+Why the last rule? A card can look different because the name was changed, but also because the copy is bad or
+was cropped a little. So ClipIt first slides, zooms and turns the copy's card until it fits as well as it can,
+like tracing paper on a drawing. That undoes a crop, but it can't turn one name into another. Then it looks at
+the words "Verified by ClipIt", which are in the same place on every card: how far off they are shows how bad the
+copy is. If that could explain the difference, ClipIt accuses nobody. It says "check the title card yourself".
+
+We got this wrong twice. The first rule missed swapped cards when the reel's address had another width. The
+second caught them, but called honest copies with rounded corners or an app's logo "changed". Two reviewers (AI
+agents told to break it) found that before it was released. The title card numbers above are from new cards that
+weren't used to choose the limits. Only the "as little as 15" is from an earlier set, where it was at its worst.
 
 The 0.15 seconds are shared by the whole video. An earlier version gave every clip its own small allowance,
 and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
@@ -350,11 +357,16 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **Very short or very small changes can pass:** a flash of 0.15 seconds or less, or a second or so of a clip
   swapped for nearly the same moment of the same film (with a camera that doesn't move, we could swap 1 second
   for footage 1 second away in about 6 of 10 tries, and for footage 5 seconds away in none).
-- **One changed digit on the title card can be too small to see** at the size ClipIt compares. That's why the
-  signed name, number, position and class are shown next to every result: compare them with the card.
+- **Another number, or one other letter in a long name, can be too small to see** on the title card at the size
+  ClipIt compares. (In our test, about half of the changed numbers still counted as a match.) That's why the signed
+  name, number, position and class are shown next to every result: compare them with the card.
+- **The web address on the title card isn't compared**, because it is another one on every reel. Open the checker
+  yourself instead of trusting an address in a video.
+- **Reels signed before December 27, 2026 have an older title card.** If somebody puts another card on one of
+  those, ClipIt more often says "check the title card yourself" instead of "changed". Making the reel again fixes it.
 - **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a
-  logo or colored bars added. ClipIt then says "not found" or "we can't tell", and you should ask for the
-  original file. Long fades and slow motion count as edits, because they are.
+  logo or colored bars added. ClipIt then usually says "not found" or "we can't tell", and you should ask for the
+  original file. But a logo over the picture can also be called altered (5 of 20 copies in our test). Long fades and slow motion count as edits, because they are.
 - **Something small inside the picture can be changed without the checker noticing**, like the ball or one player. It
   compares the broad picture, which is also why a blurred copy passes. For a detail that matters, ask for the film.
 - **A really tiny copy can be called altered although it's honest.** It happened to 1 of 16 unblurred reels when we

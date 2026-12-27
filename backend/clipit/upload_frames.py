@@ -3,7 +3,7 @@
 The file is decoded ONCE, and EVERY frame is looked at. (Skipping some would be faster for a 60 frames
 a second copy, but then a fake scoreboard drawn on just the skipped frames would never be noticed.)
 Each frame is shrunk to 64 x 64 gray squares and hashed once per badge corner (each signed reel says
-where its badge is, see fingerprint.py). We also keep the little picture of frames that look like a
+where its badge is, see fingerprint.py). We also keep a small picture of the frames that look like a
 reel's title card (title_card.py checks those), mark blank frames, and notice black bars around the
 picture, for a second try when nothing matched (see find_bars).
 """
@@ -20,6 +20,7 @@ import numpy as np
 
 from .fingerprint import MATCH_THRESHOLD, WORK_SIZE, Mask, mask_box, shrink, small_phash
 from .hashing import sha256_file
+from .title_card import seen_picture
 
 MAX_SECONDS = 600.0  # 10 minutes: a highlight reel, not a whole game
 MAX_FRAMES = 40_000  # 10 minutes at 60 frames a second, and a bit: keeps one check under a minute or so
@@ -29,7 +30,8 @@ BAR_EVERY = 15  # look for black bars in every 15th frame (about 2 a second)
 BAR_DARK, BAR_FLAT = 40, 6  # a bar row/column is darker than 40 (of 255) and nearly flat (std < 6)...
 BAR_SHARE = 0.95  # ...in at least 95% of those frames (a dark title card can't fool it)
 BLANK_RANGE = 12  # a picture whose brightest and darkest squares are this close shows nothing at all
-MAX_PICTURES = 3600  # keep at most a minute of title-card lookalikes (4 KB each); a reel's card is 3 s
+MAX_PICTURES = 300  # keep at most this many different pictures of title cards (64 KB each, slow to compare)
+SAME_PICTURE = 8  # a picture less than this (of 255) off the last one is the same still: keep it only once
 
 Box = tuple[int, int, int, int]
 Bars = tuple[int, int, int, int]  # black bars around the picture in pixels: (top, bottom, left, right)
@@ -60,7 +62,7 @@ class Upload:
     height: int
     sha256: str
     gap: float  # the usual time between two frames
-    pictures: dict[int, np.ndarray] = field(default_factory=dict)  # frame -> 64 x 64, title-card lookalikes
+    pictures: dict[int, np.ndarray] = field(default_factory=dict)  # frame -> seen_picture (title cards only)
     bars: Bars = NO_BARS  # black bars seen around the picture (not cut off unless asked)
     blank: np.ndarray | None = None  # per frame: is it one flat color (black, usually)?
 
@@ -156,7 +158,8 @@ def hash_upload(
     """Decode the file once and hash every frame for each mask.
 
     titles: (mask, title card phash) of the signed reels; frames within MATCH_THRESHOLD of one keep
-    their little picture. crop: bars to cut off every frame first. Pass sha256 if you know it.
+    a small picture (the same one as the frame before, if nothing changed). crop: bars to cut off every
+    frame first. Pass sha256 if you know it.
     Raises UnreadableVideo or VideoTooLong.
     """
     boxes = {box_of(mask): mask for mask in masks}
@@ -165,6 +168,7 @@ def hash_upload(
     times: list[float] = []
     blank: list[bool] = []
     pictures: dict[int, np.ndarray] = {}
+    kept: list[np.ndarray] = []  # the different ones among them
     watcher = BarWatcher()
     width = height = 0
     for t, frame in frames_of(path):
@@ -180,8 +184,12 @@ def hash_upload(
         for box, value in hashed.items():
             rows[box].append(value)
         like_a_card = any((hashed[box] ^ phash).bit_count() <= MATCH_THRESHOLD for box, phash in looks)
-        if like_a_card and len(pictures) < MAX_PICTURES:
-            pictures[len(times)] = small
+        if like_a_card:
+            seen = seen_picture(frame)
+            if not kept or cv2.absdiff(seen, kept[-1]).max() >= SAME_PICTURE:
+                kept.append(seen)
+            if len(kept) <= MAX_PICTURES:  # (a frame without a picture counts as "can't tell")
+                pictures[len(times)] = kept[-1]
         blank.append(int(small.max()) - int(small.min()) <= BLANK_RANGE)
         times.append(t)
     if not times:

@@ -9,20 +9,25 @@ patterns, and every card has the same dark background and the same layout (José
 are 6 bits apart, under the threshold of 8). So the manifest also keeps a tiny 64 x 64 gray picture
 of the card, and we compare a copy's card with it square by square.
 
-Two cards are the same if no square is more than 40 (of 255) off, after undoing brightness and contrast
-changes (picture_difference). Copies the way apps make them (half size, 25 fps, VP9, brighter, more
-contrast, sharpened) are at most 27 off, and another name is at least 58 off. Some changes are too small to
-see at 64 x 64 (#10 to #11, class of 2028 to 2029). That is why the check results also print the signed
-name, number, position and class for the recruiter to compare.
+1. Two cards are the same if no square is more than 40 (of 255) off, after undoing brightness and contrast
+   changes (picture_difference). The reel's address at the very bottom doesn't count: every reel has another
+   one, also two reels of the same athlete.
+2. If they aren't the same, that has three possible reasons: other words, a bad copy, or a picture that was
+   cropped or moved a little. So we first nudge the copy until it fits as well as it can (card_fit.py). And we
+   look at something that is the same on EVERY card, the words "Verified by ClipIt": how far off those are
+   shows how bad the copy is.
+3. We say "changed" only if the athlete's details are still more than 50 off, and more than 6 times as far off
+   as those words. Otherwise it's "unclear", and the page asks people to read the card themselves.
 
-A square that is further off means "a different card", or just a terrible copy. To tell which, we look at
-something that is the same on EVERY card: the words "Verified by ClipIt" near the bottom. How far off they
-are shows how bad the copy is. We say "changed" only if the card is more than 6 times as far off as they
-are, and "unclear" otherwise: we don't accuse anyone on a guess. Measured on copies of cards in 8 sizes:
-    the right card in 1,536 copies, most of them made terrible on purpose (tiny, smeared, cropped,
-        mirrored, with bars): never "changed"; at most 6.0 times as far off as the words
-    another reel's card in 714 copies like the ones people send: "changed" 695 times, "unclear" 18 times,
-        and one "match", where only the number was another one
+Measured on cards for made-up athletes in 6 shapes, none of them used to choose the limits:
+    their own card, 2,550 copies (shrunk, cropped, moved, turned, with an app's marks, much too compressed):
+        "changed" 19 times. 18 of those were squeezed to 60 kbit/s and 1 was blurred beyond reading.
+    their own card with a big play button over the name: always "changed" (30 of 30)
+    another athlete's card, 2,010 copies: "changed" 1,997 times, "unclear" 13 times, never "match"
+    the same, with the words "Verified by ClipIt" moved, resized or redrawn: 1,203 of 1,470 "changed", the
+        rest "unclear"
+    only another number: 42 of 90 "match", because a digit is about one square wide. One letter in a long name
+        can be too small to see too. So the results also print the signed details for people to compare.
 """
 
 from __future__ import annotations
@@ -34,11 +39,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .card_fit import NO_NUDGE, SEEN_SIZE, Nudge, best_nudge, nudged
 from .fingerprint import WORK_SIZE, Mask, phash_hex, shrink, small_phash
 
+# Which of the 64 rows show what (overlays.title_card draws every card in the same places):
+DETAILS_ROWS = slice(15, 49)  # the athlete's name, number, position and class
+WORDS_ROWS = slice(56, 59)  # "Verified by ClipIt", the same on every card
+CARD_ROWS = slice(0, 59)  # everything but the reel's address
+
 SQUARE_LIMIT = 40  # no square of the right card is further off than this (of 255), in a good copy
-WORDS_ROWS = slice(56, 59)  # where "Verified by ClipIt" is, on every card (overlays._draw_footer)
-TIMES_WORSE = 6  # a changed card is more than this many times as far off as those words (see above)
+CHANGED_LIMIT = 50  # a changed card is further off than this, after nudging...
+TIMES_WORSE = 6  # ...and more than this many times as far off as the words (see above)
 MATCH, CHANGED, UNCLEAR = "match", "changed", "unclear"
 
 
@@ -77,13 +88,35 @@ def picture_difference(seen: np.ndarray, signed: np.ndarray) -> float:
     return float(square_differences(seen, signed).max())
 
 
+def seen_picture(frame: np.ndarray) -> np.ndarray:
+    """A copy's frame as compare_cards wants it: gray, and 4 times finer than the signed picture."""
+    return shrink(frame, SEEN_SIZE)
+
+
 def compare_cards(seen: np.ndarray, signed: np.ndarray) -> str:
-    """MATCH, CHANGED, or UNCLEAR (the copy is too blurry, or its picture was moved, so we can't tell)."""
-    card = picture_difference(seen, signed)
-    if card <= SQUARE_LIMIT:
+    """MATCH, CHANGED, or UNCLEAR (too blurry, or something else is odd, so we can't tell).
+
+    seen: the copy's seen_picture. signed: the 64 x 64 picture from the manifest.
+    """
+
+    def difference(rows: slice, nudge: Nudge = NO_NUDGE) -> float:
+        return picture_difference(nudged(seen, nudge)[rows], signed[rows])
+
+    if difference(CARD_ROWS) <= SQUARE_LIMIT:
         return MATCH
-    words = picture_difference(seen[WORDS_ROWS], signed[WORDS_ROWS])  # the same words on every card
-    return CHANGED if card > TIMES_WORSE * words else UNCLEAR
+    # Both parts get their best chance: we nudge each one until it fits as well as it can. A crop moves the
+    # whole picture, so the nudge that fits the words is a good place to start for the details too.
+    for_words = best_nudge(seen, signed, WORDS_ROWS)
+    words = min(difference(WORDS_ROWS), difference(WORDS_ROWS, for_words))
+    details = min(
+        difference(DETAILS_ROWS, nudge)
+        for nudge in (
+            NO_NUDGE,
+            best_nudge(seen, signed, DETAILS_ROWS),
+            best_nudge(seen, signed, DETAILS_ROWS, start=for_words),
+        )
+    )
+    return CHANGED if details > max(CHANGED_LIMIT, TIMES_WORSE * words) else UNCLEAR
 
 
 def title_fingerprint(reel_path: Path, title_seconds: float, mask: Mask) -> dict:

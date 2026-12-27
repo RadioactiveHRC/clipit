@@ -23,8 +23,17 @@ const VERDICTS: Record<CheckVerdict, Banner> = {
   unclear: { mark: "⚠️", title: "We can't tell", ...AMBER },
 };
 
+// The clips are fine, but a person has to read the name. A green check mark would tell them not to bother.
+const LOOK_AT_THE_CARD: Banner = { mark: "⚠️", title: "The clips match, but check the title card yourself", ...AMBER };
+
 // When the signed record itself was changed, matching against it proves nothing, whatever the verdict.
 const UNTRUSTED: Banner = { mark: "❌", title: "Can't be verified: the reel's signed record was changed", ...RED };
+
+function bannerFor(result: CheckResult): Banner {
+  if (result.signature_valid === false) return UNTRUSTED;
+  if (result.verdict === "partial" && result.title_card?.status === "unclear") return LOOK_AT_THE_CARD;
+  return VERDICTS[result.verdict];
+}
 
 /** Whose reel the file was compared with, from the SIGNED record. */
 function whoseReel(verdict: CheckVerdict, name: string): string {
@@ -42,7 +51,7 @@ function mark(good: boolean | null): string {
 export function CheckResults({ result, headingRef }: { result: CheckResult; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const headingId = useId();
   const trusted = result.signature_valid !== false;
-  const banner = trusted ? VERDICTS[result.verdict] : UNTRUSTED;
+  const banner = bannerFor(result);
   // A changed record's name proves nothing, and a file that doesn't match isn't anyone's reel.
   const player = trusted && result.verdict !== "not_found" ? result.player : null;
   const partOfReel = trusted && result.verdict === "partial" && result.clips.some((clip) => clip.status !== "match");

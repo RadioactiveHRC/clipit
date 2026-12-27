@@ -11,7 +11,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from clipit import reel_judge
-from clipit.fingerprint import phash_hex
+from clipit.card_fit import SEEN_SIZE
+from clipit.fingerprint import WORK_SIZE, phash_hex
 from clipit.title_card import picture_text
 from clipit.upload_frames import Upload, box_of
 
@@ -72,7 +73,8 @@ def make_manifest(clips=CLIPS, reel_sha="reel-sha", reel_id="abcdefghij") -> dic
 def upload_of(frames: list, sha="copy-sha", fps=FPS) -> Upload:
     """What hash_upload would see in a file showing these frames (cards keep their pictures)."""
     hashes = [frame.hash if isinstance(frame, Card) else frame for frame in frames]
-    pictures = {k: frame.picture for k, frame in enumerate(frames) if isinstance(frame, Card)}
+    finer = np.ones((SEEN_SIZE // WORK_SIZE,) * 2, np.uint8)  # the checker keeps a copy's card finer
+    pictures = {k: np.kron(frame.picture, finer) for k, frame in enumerate(frames) if isinstance(frame, Card)}
     times = np.arange(len(frames)) / fps
     return Upload(
         times, {box_of(MASK): np.array(hashes, dtype=np.uint64)}, len(frames) / fps, 640, 360, sha, 1 / fps,

@@ -65,16 +65,16 @@ def mask_box(shape: tuple[int, ...], mask: Mask) -> tuple[int, int, int, int]:
     return x1, y1, x2, y2
 
 
-def shrink(image_bgr: np.ndarray) -> np.ndarray:
-    """The frame as WORK_SIZE x WORK_SIZE gray squares (steps 1 of the hash).
+def shrink(image_bgr: np.ndarray, size: int = WORK_SIZE) -> np.ndarray:
+    """The frame as size x size gray squares (step 1 of the hash).
 
     Halving first is only for speed: OpenCV averages 2 x 2 blocks very quickly, but a direct
     1280x720 -> 64x64 shrink is about 10 times slower. Both average every pixel in the end.
     """
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
-    while min(gray.shape[:2]) >= 4 * WORK_SIZE:
+    while min(gray.shape[:2]) >= 4 * size:
         gray = cv2.resize(gray, (gray.shape[1] // 2, gray.shape[0] // 2), interpolation=cv2.INTER_AREA)
-    return cv2.resize(gray, (WORK_SIZE, WORK_SIZE), interpolation=cv2.INTER_AREA)
+    return cv2.resize(gray, (size, size), interpolation=cv2.INTER_AREA)
 
 
 def small_phash(small: np.ndarray, mask: Mask | None = None) -> int:

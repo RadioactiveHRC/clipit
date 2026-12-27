@@ -72,6 +72,12 @@ function clipLine(clip: CheckClip, verdict: CheckVerdict): Line {
   }
 }
 
+const AT_THE_START = 0.2; // seconds
+
+function startsWithSomethingElse(result: CheckResult): boolean {
+  return result.unexplained.some(([start]) => start < AT_THE_START);
+}
+
 /** The title card line: the one place the athlete's name is in the video. */
 function titleLine(result: CheckResult): Line | null {
   const card = result.title_card;
@@ -97,10 +103,19 @@ function titleLine(result: CheckResult): Line | null {
         at,
         good: null,
         text: `The title card can't be compared${where}`,
-        detail: "It's too blurry, or the picture was cropped or squeezed. Read it yourself and compare it with the signed details.",
+        detail: `It's too blurry, the picture was cropped, or something is drawn over it. Read it yourself: this reel was made for ${name}.`,
       };
     case "cut":
-      return { key, at: -1, good: null, text: "Your file has no title card (the card with the athlete's name)" };
+      // A card with other words on it can look too different to be compared at all, so don't say "no card".
+      return startsWithSomethingElse(result)
+        ? {
+            key,
+            at: -1,
+            good: result.verdict === "unclear" ? null : false,
+            text: `The title card ClipIt made for ${name} isn't in your file`,
+            detail: "The file starts with something else. If that is a card with another name on it, don't trust it.",
+          }
+        : { key, at: -1, good: null, text: `Your file doesn't have the title card with ${name}'s name on it` };
   }
 }
 

@@ -75,8 +75,8 @@ export type VerifyInfo = {
 /**
  * What "Check a reel" decided (only the picture is compared, not the sound):
  * verified = every clip and the title card match, and nothing else is in the file,
- * partial = everything in the file checks out, but clips are missing or cut short, or the title card is
- *           too blurry to compare,
+ * partial = everything in the file checks out, but clips are missing or cut short, or the title card
+ *           can't be compared (the page then asks people to read it themselves),
  * altered = a clip or the title card was changed, or the file has footage that isn't part of the reel,
  * not_found = none of the reel's clips are in the file,
  * unclear = we can't tell: the whole picture was changed, or the file fits several athletes' reels.
@@ -97,8 +97,8 @@ export type CheckClip = {
   altered_at: number[]; // times in YOUR file where the picture stops matching or was cut (at most 20)
 };
 
-/** Is the title card the one ClipIt drew for this athlete? unclear = too blurry or cropped to compare,
- *  cut = the file has no title card. */
+/** Is the title card the one ClipIt drew for this reel? unclear = too blurry, cropped or covered to compare,
+ *  cut = that card isn't in the file (it was cut off, or another one is there). */
 export type TitleCardCheck = {
   status: "match" | "changed" | "unclear" | "cut";
   start: number | null;

@@ -19,7 +19,7 @@ Each clip is then one of:
 and the whole video is one of:
     verified   every clip matches, and nothing else is in the video
     partial    everything in the video checks out, but clips are missing or cut short, or the title card
-               is too blurry to read
+               can't be compared (too blurry, or something is drawn over it)
     altered    something was changed or added
     not_found  none of the clips are in it
     unclear    it isn't right, but the whole picture was changed (cropped, filtered, terrible quality), and
@@ -58,7 +58,7 @@ class Comparison:
     nothing: np.ndarray  # blank (black, usually): shows nothing, so there is nothing to be fake
     card: np.ndarray  # shows a title card
     changed_card: np.ndarray  # shows a title card that says something else
-    unclear_card: np.ndarray  # shows a title card too blurry to compare
+    unclear_card: np.ndarray  # shows a title card we can't compare
     typical_bits: float  # how far off a matching picture usually is (one number for the whole copy)
 
 
@@ -107,19 +107,19 @@ def without_repeats(page: np.ndarray, bits: np.ndarray, first_clip_page: int, al
 def read_cards(
     upload: Upload, signed: SignedReel, card_frames: list[tuple[int, int]], step_count: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """For each step: does a title card show? One with something else on it? One too blurry to compare?
+    """For each step: does a title card show? One with something else on it? One we can't compare?
 
     card_frames: (step, frame of the copy) for every frame that shows a title card.
     """
     card, changed, unclear = (np.zeros(step_count, dtype=bool) for _ in range(3))
-    answers: dict[int, str] = {}  # (a frame can be on screen for several steps: compare it once)
+    answers: dict[int, str] = {}  # (a still card is one picture for many frames: compare it once)
     for step, frame in card_frames:
-        if frame not in answers:
-            seen = upload.pictures.get(int(frame))
-            answers[frame] = UNCLEAR if seen is None else compare_cards(seen, signed.title_picture)
+        seen = upload.pictures.get(int(frame))
+        if id(seen) not in answers:
+            answers[id(seen)] = UNCLEAR if seen is None else compare_cards(seen, signed.title_picture)
         card[step] = True
-        changed[step] |= answers[frame] == CHANGED
-        unclear[step] |= answers[frame] == UNCLEAR
+        changed[step] |= answers[id(seen)] == CHANGED
+        unclear[step] |= answers[id(seen)] == UNCLEAR
     return card, changed, unclear
 
 
@@ -228,10 +228,13 @@ def title_result(seen: Comparison, fps: float) -> dict:
     showing = runs(seen.card)
     if not showing:
         return {"status": "cut", "start": None, "end": None}
+    # A frame or two may be off, but only next to frames that do match.
+    matches = (seen.card & ~seen.changed_card & ~seen.unclear_card).any()
+    allowed = GLITCH_SECONDS * fps if matches else 0
     status = MATCH
-    if seen.unclear_card.sum() > GLITCH_SECONDS * fps:
+    if seen.unclear_card.sum() > allowed:
         status = UNCLEAR
-    if seen.changed_card.sum() > GLITCH_SECONDS * fps:
+    if seen.changed_card.sum() > allowed:
         status = CHANGED
     start, end = showing[0]
     return {"status": status, "start": _seconds(start, fps), "end": _seconds(end, fps)}
@@ -284,13 +287,13 @@ def summarize(
     if verdict == "partial":
         whole = sum(status == "match" for status in statuses)
         clips = f"{len(statuses)} clip" if len(statuses) == 1 else f"{len(statuses)} clips"
-        blurry = "The title card is too blurry to compare, so check the athlete's name yourself."
+        look = "But we can't compare the title card, so check yourself that it names the right athlete."
         if whole == len(statuses):
-            return f"Every clip matches the full game film. {blurry}"
-        short = f"Everything in this video checks out, but it has only {whole} of the {clips} in full."
-        return f"{short} {blurry}" if title == UNCLEAR else short
+            return f"Every clip matches the full game film. {look}"
+        short = f"The clips in this video check out, but it has only {whole} of the {clips} in full."
+        return f"{short} {look}" if title == UNCLEAR else short
     if verdict == "altered" and title == CHANGED:
-        return "The title card isn't the one ClipIt made for this athlete: something on it was changed."
+        return "The title card isn't the one ClipIt made for this reel: something on it is different."
     if verdict == "altered" and added:
         return "Parts of this video aren't part of the signed reel: it was edited or has other footage in it."
     if verdict == "altered":
