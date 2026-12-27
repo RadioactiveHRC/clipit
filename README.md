@@ -20,6 +20,10 @@ When coaches doubt a clip, they open the full game film. ClipIt makes that step 
 3. Every clip gets a signed, checkable link back to the original footage. Anyone can open the link, or
    upload a reel to check it, and see exactly where each clip came from in the full game.
 
+![ClipIt checks a copy of a reel. The title card and all three clips match, but 4 seconds in the middle, a goal, are not part of the signed reel.](docs/check-result.jpg)
+
+*The demo: a game drawn by code, and a copy of its reel with one goal that never happened. ClipIt finds the 4 seconds.*
+
 ## Try it (Mac, no GPU needed)
 
 You need git, Python 3.11 or newer, Node.js 20.19 or newer, about 2 GB of disk space and an internet connection for
