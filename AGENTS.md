@@ -42,8 +42,8 @@ The backend (`backend/clipit/`) is a pipeline. Each step saves its result, so th
 | Step | Files | Saves |
 | --- | --- | --- |
 | Upload, pick your player | `videos.py`, `uploads.py`, `hashing.py`, `detect.py` | `videos/<id>/source.*`, `meta.json`, `selection.json` |
-| Read the whole film once (slow) | `detection_pass.py`, `bytetrack.py`, `jersey.py` | `detections.json.gz` |
-| Follow one player (instant) | `tracking.py`, `track_repair.py`, `track_api.py` | `anchors.json`, `track.json` |
+| Read the whole film once (slow) | `detection_pass.py`, `bytetrack.py`, `camera.py`, `jersey.py` | `detections.json.gz` |
+| Follow one player (instant) | `tracking.py`, `lookalikes.py`, `track_repair.py`, `track_api.py` | `anchors.json`, `track.json` |
 | Find the plays | `play_scores.py`, `plays.py`, `audio.py`, `plays_api.py` | `plays.json` |
 | Cut the reel | `overlays.py`, `reel_render.py`, `reels_api.py` | `reels/<id>/reel.mp4`, `reel.json` |
 | Blur the others, if asked | `blur_plan.py`, `blur_render.py`, `reel_files.py` | `track.json`, `blurred-reel.mp4`, `blurred-source-<n>.mp4`, `blurred-thumb.jpg` |
@@ -108,7 +108,8 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
   blurred file, and a missing one is a 404. Never fall back to the unblurred file, and never add a second way to
   get a reel's pictures.
 - The drawn demo and the synthetic tests are much easier than a real game. Before you change a number in `detect.py`,
-  `bytetrack.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real film").
+  `bytetrack.py`, `lookalikes.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real
+  film"). One film proves nothing: saving it again can move the result by 10 points. Use many slightly changed copies.
 
 ## Website: things that will bite you
 

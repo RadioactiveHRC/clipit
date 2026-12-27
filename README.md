@@ -74,7 +74,7 @@ Tracking runs in two stages. The slow one runs once; the fast one re-runs every 
 flowchart LR
     V[Game film] --> A["Stage A, once (slow)<br/>every 3rd frame (~10 fps)<br/>shrink to 960 px<br/>YOLO: people + balls"]
     A --> T["Tracker gives each person<br/>an id that stays the same<br/>frame to frame"]
-    T --> D[("detections.json.gz<br/>every box, id and<br/>jersey colors")]
+    T --> D[("detections.json.gz<br/>every box, id, jersey colors<br/>and the camera's movement")]
     P["Your pick + your fixes<br/>(anchors)"] --> B
     D --> B["Stage B, instant<br/>follow your id;<br/>if it vanishes, find you again<br/>by jersey color near<br/>where you were,<br/>or leave a gap"]
     B --> K[("track.json<br/>time, box, confidence<br/>for every sampled frame")]
@@ -87,15 +87,21 @@ flowchart LR
   person an id that stays the same from frame to frame. For every person it also saves a **jersey color
   fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
   An id doesn't move to somebody in clearly different colors, even when two players run through each other.
+- **A moving camera.** When a hand-held phone shakes or the camera pans, everybody jumps across the picture
+  without taking a step. So ClipIt watches the *background* (`camera.py`): it picks up to 300 spots that are not on a
+  person, finds them again in the next look, and takes the one slide, zoom and turn that most of them agree on. The
+  tracker moves everybody's last box along with it before it matches them. This costs about 16 seconds for a
+  10-minute film.
 - **Stage B (milliseconds).** Starting from the player you picked, ClipIt follows your id forward and
   backward. When your id disappears (someone ran in front of you, or you left the frame) it looks for a
   person **near where you were last seen** whose **jersey colors match**. The search circle grows the
   longer you're gone, and after 3 seconds it only accepts a near-perfect color match.
 - **Teammates.** Colors say which *team* somebody is on, not who they are. So ClipIt remembers every
   **lookalike**: somebody in your colors who was on screen at the same time as you, and so can't be you. Once
-  there is one, it only picks you up again right where you should be (within one body width) and right after
-  losing you (within a second). Otherwise it leaves a **gap**. You can see and fix a gap; a box on your
-  teammate would quietly end up in your reel.
+  there is one, it only picks you up again right where you should be (within one body width), right after losing
+  you (within a second), and **by elimination** (`lookalikes.py`): the new person was never on screen with you, and
+  every teammate who could have run there by now is still in sight. Otherwise it leaves a **gap**. You can see and
+  fix a gap; a box on your teammate would quietly end up in your reel.
 - **Filling gaps.** One button walks you from gap to gap: tap yourself, or say "I'm not here". While you keep
   skipping, the steps grow, so a long warm-up takes a few taps.
 - **Fixing it.** If the box ever jumps to someone else, pause there and tap yourself. That adds an
@@ -109,8 +115,9 @@ flowchart LR
     (only frames where you had been lost get filled in).
   - It reaches back at most 5 seconds, and only as far as the backward walk keeps seeing you. A join
     between two different people is marked "found again", so it's never counted as a sprint.
-  - On real film (below), 403 pretend late taps put the box back on the right player at 361 of the moments
-    we checked and on a wrong one at 18, where there had been a gap. No box that was right became wrong.
+  - On real film (below), 369 pretend late taps put the box back on the right player at 371 of the moments we
+    checked and on a wrong one at 10, where there had been a gap. No box that was right became wrong. On 8 slightly
+    changed copies of these films it helped at 1,166 moments and hurt at 142 (43 of those had been right).
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -132,8 +139,9 @@ flowchart LR
 - **Three signals, one score per second.** No new AI pass is needed: tracking already saved where you are
   and where the ball is in every sampled frame.
   - *Speed:* how far you moved in half a second, measured in **your own body heights**, so a far-away
-    sprint counts the same as a close-up one. If everyone on screen shifts together, that's the camera
-    panning, so it's subtracted. Each game is compared with itself: your fastest 5% of seconds score highest.
+    sprint counts the same as a close-up one. The camera's own movement (measured on the background, see step 2) is
+    subtracted, so a pan isn't a sprint. Each game is compared with itself: your fastest 5% of seconds score
+    highest.
   - *Ball:* how often a ball was within one body height of you in that second.
   - *Crowd:* ffmpeg pulls out the sound; a second scores when it's much louder than the 20 seconds around
     it (a cheer), not just loud (a noisy gym).
@@ -307,27 +315,44 @@ A drawn game is easy to follow. So we ran ClipIt on two real ones: 10 minutes of
 were in each (2 minutes of the basketball, all of the soccer), twice and separately. The two passes disagreed on
 12 of 1,150 answers, which were looked at again. Then we compared ClipIt with those answers.
 
-**What went wrong.** On the basketball game, the box was on the *wrong player* 61% of the time after one tap. YOLO
-missed the small players, and after losing somebody ClipIt picked the nearest person in the same jersey.
+**What went wrong first.** On the basketball game, the box was on the *wrong player* 61% of the time after one tap.
+YOLO missed the small players, and after losing somebody ClipIt picked the nearest person in the same jersey.
 
-| At the moments we checked | Basketball: before | after | Soccer: before | after |
-| --- | --- | --- | --- | --- |
-| Players YOLO finds | 77% | **92%** | 93% | **97%** |
-| One tap: box on the wrong person | 61% | **3%** | 35% | **1%** |
-| One tap: box on you | 14% | 5% | 38% | 16% |
-| Gaps filled: box on you | | **53%** | | **60%** |
-| Gaps filled: box on the wrong person | | 11% | | 7% |
-| Taps (and skips) for each minute of film | | 6.6 (3.9) | | 4.3 (3.9) |
-| Plays that really show you | | 24 of 32 | | 16 of 17 |
+**Then we didn't trust our own numbers.** We made 24 copies of each film: moved by a few pixels and saved again, or
+shaken like a phone in somebody's hand. On copies that look the same to a person, ClipIt was often much worse than on
+the original, which had simply been lucky. So the table shows the range over the copies too, and every change since then
+had to help on all of them together.
+
+| At the moments we checked | Basketball: first version | now | 24 copies | Soccer: first version | now | 24 copies |
+| --- | --- | --- | --- | --- | --- | --- |
+| Players YOLO finds | 77% | **92%** | 92-97% | 93% | **97%** | 93-98% |
+| One tap: box on the wrong person | 61% | **1%** | 0-1% | 35% | **1%** | 0-1% |
+| One tap: box on you | 14% | 4% | 3-4% | 38% | 18% | 9-16% |
+| Gaps filled: box on you | | **54%** | 41-57% | | **61%** | 46-54% |
+| Gaps filled: box on the wrong person | | **3%** | 3-9% | | **3%** | 0-5% |
+| Taps (and skips) for each minute of film | | 8 (5) | 6-9 (5-6) | | 4 (4) | 4-6 (6-7) |
+| Suggested plays that really show you | | 26 of 27 | 84-100% | | 16 of 16 | 92-100% |
 
 (The rest are gaps, or moments when the player wasn't in the picture.) One tap now covers *less* of the game than
-before, on purpose: most of what it used to cover was somebody else.
+in the first version, on purpose: most of what it used to cover was somebody else.
 
+**What helped most** was the elimination rule (see "Teammates" in step 2). Before it, 27% of the plays ClipIt suggested
+on the 24 basketball copies showed somebody else. Now it's 9%, for 2 more taps a minute. In soccer it went from 5% to
+3%.
+
+- **A shaky phone.** Eight of the 24 copies shake badly. That used to break the tracker's ids twice as often, because
+  every player jumped away from where they should be. Since ClipIt measures the camera, a badly shaken film works
+  almost as well as a steady one.
+- **Two teams in similar colors.** We painted the jerseys in both films, for example navy against light blue. In
+  basketball that used to put the box on the wrong person at 26% of the moments; now it's 9% (6% with the real
+  colors). In soccer it went from 9% to 4%. A black-and-white film is harder still (10-13% in basketball), and so
+  are two teams in exactly the same shirt (4-12% in soccer).
 - **Phone films can slow down in the dark**, for example from 30 to 15 pictures a second. ClipIt used to work out the
   time from the picture's number, and on a film like that it was up to 6.6 seconds off. Now it reads each picture's
   own time and is right to the frame.
 - **The checker** passed all 28 honest copies of reels cut from these films, and caught 48 of 50 forged ones. The two
-  it missed had 1 second swapped for the same game half a second or a second later (see the limits below).
+  it missed had 1 second swapped for the same game half a second or a second later (see the limits below). On reels
+  cut from the shaken films it was right about all 40 honest copies and all 40 forged ones.
 - **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
 
 The films aren't in this repo. Basketball: Hardwick Community Television, CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0.
@@ -339,12 +364,15 @@ In one sentence: tracking can lose players in crowds; verification proves a clip
 film, and is strongest when the source is an official school stream/Hudl upload.
 
 - **Tracking loses you in crowds, and a real game needs a lot of taps.** On the basketball film it took about
-  7 taps and 4 skips for each minute, and even then about 1 box in 6 was on somebody else. Fill the gaps around
-  your best moments, not the whole game, and watch each play before you keep it.
+  8 taps and 5 skips for each minute, and even then about 1 box in 10 was on somebody else (1 in 7 when both teams wear
+  similar colors). Fill the gaps around your best moments, not the whole game, and watch each play before you keep it:
+  about 1 suggested play in 11 shows somebody else.
+- **We tested on two real games.** The shaky and the painted films are made from those two, so they are no proof for
+  every camera, sport and gym.
 - Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to
   your teammate, one tap makes it right from that moment on, and back to where it jumped if that was in the last
   5 seconds.
-- A player who leaves the picture for more than a second usually needs a tap when they come back, unless nobody
+- A player who leaves the picture usually needs a tap when they come back, unless nobody
   else wears their colors. Then ClipIt finds them by jersey, which big lighting changes (sun to shade) can delay.
 - Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.
 - **Play detection is a smart guess, not a judge of skill.** It finds moments where you moved fast, the
