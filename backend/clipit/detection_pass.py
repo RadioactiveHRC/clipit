@@ -4,6 +4,7 @@ We read the whole game film from start to finish, look at about 10 frames per se
 everything later steps need into videos/<id>/detections.json.gz:
     - every person YOLO sees, with a tracker id (bytetrack.py) and their jersey colors
     - every ball YOLO sees (Milestone 4 uses them, so it needs no second YOLO pass)
+    - how the camera moved since the look before (camera.py)
 
 Following the athlete (tracking.follow) then only reads this file, which is why fixing the track
 is instant: no video decoding and no YOLO.
@@ -21,6 +22,7 @@ import numpy as np
 
 from . import detect
 from .bytetrack import ByteTracker
+from .camera import CameraMove, CameraWatcher
 from .errors import FriendlyError
 from .jersey import torso_histogram
 from .media import frame_time
@@ -49,9 +51,12 @@ def _box(d: dict) -> list[float]:
     return [d["x1"], d["y1"], d["x2"], d["y2"]]
 
 
-def _frame_record(t: float, people: list[dict], balls: list[dict], jerseys: list, ids: list) -> dict:
+def _frame_record(
+    t: float, people: list[dict], balls: list[dict], jerseys: list, ids: list, camera: CameraMove | None
+) -> dict:
     return {
         "t": round(t, 4),
+        "camera": camera.to_save() if camera else None,
         "people": [
             {
                 "box": _box(p),
@@ -79,7 +84,7 @@ def run_detection_pass(
             raise FriendlyError("The video does not say how many frames per second it has.")
         total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
         step = sample_step(fps)
-        tracker = ByteTracker(frame_rate=fps / step)
+        tracker, watcher = ByteTracker(frame_rate=fps / step), CameraWatcher()
         frames: list[dict] = []
         width = height = 0
         index = 0
@@ -97,9 +102,10 @@ def run_detection_pass(
                 people, balls = detector(frame)
                 boxes = [tuple(_box(p)) for p in people]
                 jerseys = [torso_histogram(frame, box) for box in boxes]
-                ids = tracker.update(boxes, [p["conf"] for p in people], jerseys)
+                camera = watcher.look(frame, boxes)
+                ids = tracker.update(boxes, [p["conf"] for p in people], jerseys, camera)
                 t = frame_time(cap)
-                frames.append(_frame_record(t, people, balls, jerseys, ids))
+                frames.append(_frame_record(t, people, balls, jerseys, ids, camera))
                 if progress:
                     seen, length = round(t), round(total / fps)
                     progress(min(index / total, 1.0), f"Finding players: {seen} of {length} seconds")
@@ -135,6 +141,7 @@ def to_sampled_frames(data: dict) -> list[SampledFrame]:
             t=frame["t"],
             people=[Person(tuple(p["box"]), p["conf"], p["track_id"], p["hist"]) for p in frame["people"]],
             balls=[Person(tuple(b["box"]), b["conf"], None, None) for b in frame["balls"]],
+            camera=CameraMove.from_saved(frame.get("camera")),  # films read before 2026-12-27 have none
         )
         for frame in data["frames"]
     ]

@@ -84,8 +84,22 @@ def _box_height(box: Box) -> float:
     return box[3] - box[1]
 
 
+def carried_by_camera(
+    spot: tuple[float, float], frames: Sequence[SampledFrame]
+) -> tuple[float, float] | None:
+    """Where a spot on the ground ends up in the picture after these frames (None if we can't tell).
+
+    camera.py measured every step on the background, so this works with nobody else in the picture.
+    """
+    for frame in frames:
+        if frame.camera is None:
+            return None
+        spot = frame.camera.point(*spot)
+    return spot
+
+
 def camera_shift(before: SampledFrame, after: SampledFrame, skip_ids: set[int]) -> tuple[float, float]:
-    """How far the camera panned between two frames: the median movement of everyone else.
+    """Plan B, when the background couldn't be measured: the median movement of everyone else.
 
     When the camera turns, everybody slides across the picture together. Taking the MEDIAN of the
     other players' movement ignores the one or two who really ran. Only people with the same tracker
@@ -153,19 +167,22 @@ def raw_speeds(points: list[TrackPoint], frames: list[SampledFrame], duration: f
     """
     count = seconds_count(duration)
     speeds: list[float | None] = [None] * count
-    frame_at = _nearest_frame(frames)
+    ordered = sorted(frames, key=lambda frame: frame.t)
+    times = [frame.t for frame in ordered]
     for index, first, second in _half_second_pairs(points, count):
         step = second.t - first.t
         height = (_box_height(first.box) + _box_height(second.box)) / 2
         if step > MAX_STEP_SECONDS + 1e-6 or height <= 0:
             continue  # a long gap: we don't know how you got from there to here
-        (x0, y0), (x1, y1) = center(first.box), center(second.box)
-        dx, dy = x1 - x0, y1 - y0
-        before, after = frame_at(first.t), frame_at(second.t)
-        if before is not None and after is not None:
-            pan_x, pan_y = camera_shift(before, after, _own_ids(first, second, before))
-            dx, dy = dx - pan_x, dy - pan_y
-        speed = math.hypot(dx, dy) / height / step
+        start, end = center(first.box), center(second.box)
+        if ordered:
+            i, j = nearest_frame_index(times, first.t), nearest_frame_index(times, second.t)
+            standing_still = carried_by_camera(start, ordered[i + 1 : j + 1])
+            if standing_still is None:
+                pan_x, pan_y = camera_shift(ordered[i], ordered[j], _own_ids(first, second, ordered[i]))
+                standing_still = start[0] + pan_x, start[1] + pan_y
+            start = standing_still
+        speed = math.dist(start, end) / height / step
         if speed > MAX_HUMAN_SPEED:
             continue  # faster than anyone can run: the track jumped to someone else
         speeds[index] = speed if speeds[index] is None else max(speeds[index], speed)

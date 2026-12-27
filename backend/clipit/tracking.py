@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 
 # Box helpers and jersey colors live in their own small files. torso_histogram isn't used here, but
 # importing it lets everything about tracking one player be found in this one module.
+from .camera import CameraMove
 from .geometry import Box, blend, center, iou, nearest_frame_index
 from .jersey import color_similarity
 from .jersey import torso_histogram as torso_histogram
@@ -43,6 +44,7 @@ class SampledFrame:
     t: float
     people: list[Person]
     balls: list[Person]  # balls use track_id=None, hist=None
+    camera: CameraMove | None = None  # how the camera moved since the frame before (None = not known)
 
 
 @dataclass
