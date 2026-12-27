@@ -51,6 +51,10 @@ UNREADABLE = "We couldn't read that video."
 DAMAGED = "This reel's signed record is damaged, so it can't be checked."
 NO_KEY = "ClipIt can't check signatures right now: its signing key is missing or damaged."
 TOO_LONG = "That video is longer than 10 minutes. Check a highlight reel, not a whole game."
+WHOLE_FILM = (
+    "This is the full game film that this reel was cut from, byte for byte. To check a highlight reel, "
+    "upload the reel instead."
+)
 BUSY = "ClipIt is busy checking other videos. Please try again in a minute."
 # Checking decodes the whole upload (up to 30 s of CPU for a 10-minute file): at most 2 at once, so a
 # few people checking can't slow down everyone's reels.
@@ -314,6 +318,8 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
         raise HTTPException(400, UNREADABLE) from None
     except reel_check.VideoTooLong:
         raise HTTPException(400, TOO_LONG) from None
+    except reel_check.WholeGameFilm:
+        raise HTTPException(400, WHOLE_FILM) from None
     except reel_check.BadManifest:
         raise HTTPException(409, DAMAGED) from None
     finally:

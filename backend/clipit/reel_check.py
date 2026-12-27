@@ -11,6 +11,8 @@ A recruiter uploads the reel they were sent. It may be re-encoded, shrunk, trimm
    (reel_judge.py): every clip matches, or is trimmed, altered or missing.
 4. Nothing found, and the picture has black bars around it? Cut the bars off and look once more.
 
+If the file's SHA-256 equals the game film's, somebody uploaded the whole game instead of the reel. We say so,
+because to the frame check everything around the clips would look like added footage.
 If the file's SHA-256 equals the signed reel's, it is byte-for-byte the file ClipIt made. We still check
 the frames: it's fast, and it shows where every clip is.
 """
@@ -26,7 +28,10 @@ from .reel_walk import on_screen, quick_look
 from .signed_reel import BadManifest, SignedReel, read_manifest
 from .upload_frames import Bars, UnreadableVideo, Upload, VideoTooLong, hash_upload
 
-__all__ = ["BadManifest", "UnreadableVideo", "VideoTooLong", "check_file", "check_video", "match_manifest"]
+__all__ = [
+    "BadManifest", "UnreadableVideo", "VideoTooLong", "WholeGameFilm",
+    "check_file", "check_video", "match_manifest",
+]  # fmt: skip
 
 # Without a reel id, this many reels are checked in full after the quick look. One game can have many
 # reels with the same plays (every remake is a new reel), and the quick look can't tell those apart.
@@ -42,6 +47,10 @@ NO_REEL_SUMMARY = (
     "This video doesn't match any reel ClipIt has signed. If its picture was changed (cropped, rotated, "
     "filmed off a screen, or with a border or logo added), ask for the original file."
 )
+
+
+class WholeGameFilm(Exception):
+    """The upload is the untouched game film a reel was cut from, not a copy of the reel."""
 
 
 def no_match_result(upload: Upload, several: bool = False) -> dict:
@@ -118,6 +127,12 @@ def readable(candidates: list[Candidate]) -> list[Candidate]:
     return good
 
 
+def _is_the_game_film(sha256: str | None, manifests: list[dict]) -> bool:
+    sources = [manifest.get("source") for manifest in manifests]
+    films = [source.get("sha256") for source in sources if isinstance(source, dict)]  # (else: damaged)
+    return sha256 is not None and sha256 in films
+
+
 def read_upload(
     path: Path | str, manifests: list[dict], sha256: str | None = None, crop: Bars | None = None
 ) -> Upload:
@@ -134,12 +149,15 @@ def check_file(
 
     chosen=True: check against the first candidate (the reel the recruiter named). Raises BadManifest if
     that one is damaged. Otherwise find which candidate the file is a copy of.
+    Raises WholeGameFilm if it's the film itself.
     """
     if chosen:
         read_manifest(candidates[0][0])  # a damaged manifest: say so before the slow part
     else:
         candidates = readable(candidates)
     manifests = [manifest for manifest, _ in candidates]
+    if _is_the_game_film(sha256, manifests):
+        raise WholeGameFilm
 
     def look(upload: Upload) -> tuple[dict | None, dict]:
         if chosen:

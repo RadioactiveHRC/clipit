@@ -141,6 +141,14 @@ def test_one_damaged_record_doesnt_stop_everyone_elses_checks(client, store, fou
         assert response.status_code == 409 and response.json()["detail"] == verify_api.DAMAGED
 
 
+def test_a_record_without_its_film_doesnt_stop_everyone_elses_checks(client, store, found, reel_file):
+    other = make_reel(client, found[0], ["p2"]).json()["reel_id"]
+    manifest = store.read_json(f"reels/{other}/manifest.json")
+    for source in (None, "gone", {}):
+        store.write_json(f"reels/{other}/manifest.json", {**manifest, "source": source})
+        assert check(client, reel_file).json()["verdict"] == "verified"
+
+
 @pytest.mark.parametrize("damaged", [b"", b"[]", b'{"status": '])
 def test_a_reel_file_cut_off_in_the_middle_is_explained(client, store, reel_id, damaged):
     store.local_path(f"reels/{reel_id}/reel.json").write_bytes(damaged)
@@ -254,6 +262,17 @@ def test_another_video_is_not_found(client, store, reel_id, sample_video):
     told = check(client, sample_video, reel_id=reel_id).json()
     assert told["verdict"] == "not_found" and told["reel_id"] == reel_id
     assert [c["status"] for c in told["clips"]] == ["missing", "missing"]
+
+
+def test_the_untouched_game_film_is_recognized(client, store, found, reel_id):
+    """To the checker, everything around the clips is "added footage". So the honest film was "altered"."""
+    film = next(store.local_path(f"videos/{found[0]}").glob("source.*"))
+    for fields in ({}, {"reel_id": reel_id}):
+        response = check(client, film, **fields)
+        assert response.status_code == 400
+        assert "full game film" in response.json()["detail"]
+        assert found[0] not in response.text
+    assert tmp_is_empty(store)
 
 
 def test_checking_needs_no_signed_reels_to_say_not_found(client, store, sample_video):
