@@ -20,6 +20,7 @@ from clipit.blur_plan import (
 )
 from clipit.blur_render import draw_soft
 from clipit.fingerprint import frame_phash, hamming
+from clipit.tracking import Person, SampledFrame
 from tests.test_uneven_films import clock_film, time_shown  # noqa: F401  (clock_film is a fixture)
 
 W, H = 640, 360
@@ -106,7 +107,7 @@ def test_the_oval_keeps_up_with_a_sprint_on_a_slow_film():
 
 
 def test_the_looks_remember_the_trackers_number():
-    looks = make_looks(detections_of([], []), [{"box": [0, 0, 20, 50], "track_id": 7}, {"box": None}])
+    looks = make_looks(*detections_of([], []), [{"box": [0, 0, 20, 50], "track_id": 7}, {"box": None}])
     assert [look.your_id for look in looks] == [7, None]
 
 
@@ -121,15 +122,18 @@ def test_a_long_hole_in_the_looks_means_we_dont_know():
 # --- Who else is there, and how close to the camera? ---
 
 
-def detections_of(*frames: list[list[float]]) -> dict:
-    """detections.json.gz for a 200 x 100 film, from the boxes of each look."""
-    looks = [{"t": n / 10, "people": [{"box": box} for box in boxes]} for n, boxes in enumerate(frames)]
-    return {"width": 200, "height": 100, "frames": looks}
+def detections_of(*frames: list[list[float]]) -> tuple[dict, list[SampledFrame]]:
+    """What the detection pass saved for a 200 x 100 film, from the boxes of each look."""
+    looks = [
+        SampledFrame(n / 10, [Person(tuple(box), 0.9, None, None) for box in boxes], balls=[])
+        for n, boxes in enumerate(frames)
+    ]
+    return {"width": 200, "height": 100}, looks
 
 
 def test_the_athletes_own_detection_is_not_somebody_else():
     you, other = [40, 10, 60, 60], [10, 10, 20, 40]
-    looks = make_looks(detections_of([you, other], [you, other]), [{"box": [41, 10, 61, 60]}, {"box": None}])
+    looks = make_looks(*detections_of([you, other], [you, other]), [{"box": [41, 10, 61, 60]}, {"box": None}])
     assert looks[0].you == pytest.approx((0.205, 0.1, 0.305, 0.6))
     assert looks[0].others == [(0.05, 0.1, 0.1, 0.4)]
     assert looks[0].biggest == pytest.approx(0.3)  # the other person is 30 of the film's 100 rows tall
@@ -139,13 +143,13 @@ def test_the_athletes_own_detection_is_not_somebody_else():
 
 def test_a_track_and_detections_that_dont_belong_together_are_refused():
     with pytest.raises(ValueError):
-        make_looks(detections_of([], []), [{"box": None}])
+        make_looks(*detections_of([], []), [{"box": None}])
 
 
 def test_somebody_close_to_the_camera_gets_an_extra_strong_blur():
     small, big = [150, 30, 160, 55], [20, 10, 50, 90]  # 25 and 80 of the film's 100 rows tall
     frames = [[small, big] if n == 20 else [small] for n in range(41)]
-    looks = make_looks(detections_of(*frames), [{"box": None}] * 41)
+    looks = make_looks(*detections_of(*frames), [{"box": None}] * 41)
     assert plan_at(looks, 0.5).close == [] and plan_at(looks, 3.5).close == []
     for t in (1.6, 2.0, 2.4):  # half a second around the one look that saw them, in case YOLO blinks
         plan = plan_at(looks, t)
@@ -158,7 +162,7 @@ def test_a_spectator_cut_off_at_the_shoulders_counts_as_close():
     """Somebody in the front row: only a head and shoulders in the picture, so the box is wide and short.
     Going by its height, ClipIt took them for a small player and left their face recognizable."""
     standing, front_row = [10, 10, 20, 35], [100, 75, 130, 100]  # both boxes are 25 rows tall
-    small, close = make_looks(detections_of([standing], [front_row]), [{"box": None}, {"box": None}])
+    small, close = make_looks(*detections_of([standing], [front_row]), [{"box": None}, {"box": None}])
     assert small.biggest == pytest.approx(0.25) and not small.close
     assert close.biggest == pytest.approx(0.75) and len(close.close) == 1
 
@@ -170,7 +174,7 @@ def test_the_checker_recognizes_a_picture_with_somebody_huge_in_it(size):
     One person fills the picture, so all of it gets the strongest blur there is. The pictures are soft random
     hills: exactly the broad patterns a fingerprint looks at, and none of the detail it ignores.
     """
-    looks = make_looks(detections_of([[0, 0, 200, 100]]), [{"box": None}])
+    looks = make_looks(*detections_of([[0, 0, 200, 100]]), [{"box": None}])
     plan = plan_at(looks, 0.0)
     bits = []
     for seed in range(60):

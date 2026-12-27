@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .geometry import Box, blend, iou, nearest_frame_index
+from .tracking import SampledFrame
 
 SOFT_ROWS = 72  # the soft picture has only this many rows of dots: a player's head is 2 or 3 dots tall
 # That is enough for somebody up to 28 dots tall (a head is 1/7 of a standing person, so 4 dots). People
@@ -55,17 +56,17 @@ class FramePlan:
     close_rows: int = SOFT_ROWS  # ...and how strong it is (blur_render.py has a limit)
 
 
-def make_looks(detections: dict, points: list[dict]) -> list[Look]:
+def make_looks(facts: dict, frames: list[SampledFrame], points: list[dict]) -> list[Look]:
     """Put detections.json.gz (everybody) and track.json (the athlete) together, look by look."""
-    width, height = detections["width"], detections["height"]
+    width, height = facts["width"], facts["height"]
 
     def fraction(box: Box) -> Box:
         return (box[0] / width, box[1] / height, box[2] / width, box[3] / height)
 
     looks = []
-    for frame, point in zip(detections["frames"], points, strict=True):
+    for frame, point in zip(frames, points, strict=True):
         you = tuple(point["box"]) if point["box"] else None
-        others = _without(you, [tuple(person["box"]) for person in frame["people"]])
+        others = _without(you, [person.box for person in frame.people])
         tall = [_standing_height(box) / height for box in others]
         close = [
             pad(fraction(box), CLOSE_PADDING)
@@ -74,7 +75,7 @@ def make_looks(detections: dict, points: list[dict]) -> list[Look]:
         ]
         looks.append(
             Look(
-                frame["t"],
+                frame.t,
                 you and fraction(you),
                 [fraction(box) for box in others],
                 close,

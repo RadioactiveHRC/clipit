@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from clipit import blur_render, jobs, manifest, media, reels_api, verify_api
-from clipit.detection_pass import save_detections
+from clipit.detection_pass import detections_key, save_detections
 from clipit.fingerprint import phash_hex
 from clipit.hashing import sha256_file
 from tests import m4_game
@@ -101,6 +101,14 @@ def test_every_public_picture_shows_only_the_athlete_sharp(client, store, blurre
     corner = (slice(saved["y"], saved["y"] + saved["height"]), slice(saved["x"], saved["x"] + saved["width"]))
     letters, expected = (frame[corner].astype(float).ravel() for frame in (reel[50], original[50]))
     assert np.corrcoef(letters, expected)[0, 1] > 0.9
+
+
+def test_the_blur_doesnt_read_the_whole_game_into_memory_a_second_time(client, store, found, monkeypatch):
+    """The page you make a reel on has just used the game's detections. 90 minutes of them fill a gigabyte."""
+    reads, read_bytes = [], type(store).read_bytes
+    monkeypatch.setattr(type(store), "read_bytes", lambda s, key: reads.append(key) or read_bytes(s, key))
+    assert make_reel(client, found[0], blur_others=True).json()["status"] == "done"
+    assert reads and detections_key(found[0]) not in reads
 
 
 def test_every_clip_gets_its_own_plan_at_the_right_moment(client, found, tmp_path):

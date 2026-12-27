@@ -238,9 +238,9 @@ def _done_message(track: dict) -> str:
 
 
 def _track_job(store: Storage, meta: dict, report: jobs.Reporter) -> str:
-    video_id = meta["id"]
-    data = run_detection_pass(store.local_path(source_key(meta)), lambda p, m: report(0.95 * p, m))
-    save_detections(store, video_id, data)
+    video_id, film = meta["id"], store.local_path(source_key(meta))
+    # Not kept in a variable: a full game is over a gigabyte, and refollow() reads it back from the file.
+    save_detections(store, video_id, run_detection_pass(film, lambda p, m: report(0.95 * p, m)))
     report(0.97, "Following you through the game...")
     return _done_message(refollow(store, video_id))
 

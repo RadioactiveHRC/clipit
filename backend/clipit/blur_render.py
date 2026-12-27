@@ -21,7 +21,6 @@ import numpy as np
 
 from . import media, overlays
 from .blur_plan import MIN_SOFT_DOTS, SOFT_ROWS, FramePlan, Look, head_of, make_looks, plan_frame, shown_times
-from .detection_pass import load_detections
 from .fingerprint import WORK_SIZE, shrink
 from .geometry import Box
 from .reel_files import public_name
@@ -29,6 +28,7 @@ from .reel_render import VIDEO_SETTINGS, Progress
 from .reels_api import reel_key
 from .scratch import scratch_dir
 from .storage import Storage
+from .track_api import cached_detections
 
 OVAL = 0.55  # the sharp oval reaches this far from the middle of the athlete's box (0.5 = just to its sides)
 SMEAR_AT = 4  # smear a copy with 4x as many dots as the soft picture will have
@@ -191,7 +191,9 @@ def make_blurred_copies(store: Storage, reel: dict, film: Path, progress: Progre
     """Save the blurred files. Returns the share of each clip in which the athlete is sharp."""
     reel_id, rate = reel["reel_id"], Fraction(reel["rate"])
     track = store.read_json(reel_key(reel_id, "track.json"))  # the reel's own copy: see create_reel
-    looks = make_looks(load_detections(store, reel["video_id"]), track["points"])
+    # From memory if possible: the detections of a full game fill a gigabyte, so don't load them twice.
+    facts, frames, _ = cached_detections(store, reel["video_id"])
+    looks = make_looks(facts, frames, track["points"])
     times = [look.t for look in looks]
     clips = [_clip_plans(film, reel, clip, looks, times) for clip in reel["plan"]]
     title = [None] * round(reel["title_card_seconds"] * rate)
