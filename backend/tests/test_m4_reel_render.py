@@ -9,6 +9,7 @@ number), so we can read back exactly which frame of the film each reel frame sho
 
 import subprocess
 from fractions import Fraction
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -124,3 +125,21 @@ def test_missing_letters_are_found_even_with_a_huge_font():
     assert not overlays._missing(huge, "W")
     assert overlays._missing(huge, "李")
     assert overlays.undrawable("José 李", bold=True) == ["李"]
+
+
+@pytest.mark.parametrize("bold", [False, True])
+def test_the_font_is_our_own_file(bold):
+    """It used to come out of another package. Newer versions of that package weren't installed any more, and
+    then "José" silently became "Jose" on every new computer. So the font has to be in this repo."""
+    ours = Path(overlays.__file__).parent
+    assert Path(overlays.font(20, bold).path).resolve().is_relative_to(ours)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["José Martínez", "Zoë Müller-Çelik", "Łukasz Đorđević", "Nguyễn Văn An", "Иван Петров", "Γιάννης Παπάς"],
+)
+def test_names_keep_their_own_letters(name):
+    for bold in (False, True):
+        assert overlays.undrawable(name, bold) == []
+        assert overlays.drawable(name, overlays.font(40, bold)) == name

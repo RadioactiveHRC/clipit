@@ -4,15 +4,13 @@ SECURITY: everything the athlete typed (name, number, position) is drawn HERE, i
 It never goes into an ffmpeg command line or filter, where a sneaky name could act as a command.
 ffmpeg only ever sees the finished PNG files.
 
-Fonts: Pillow's built-in font (ImageFont.load_default) only has plain English letters, so "José"
-would show up as "Jos□". We prefer DejaVu Sans, which ships inside matplotlib (installed with
-ultralytics) and has accents, Greek and Cyrillic. We find it through the matplotlib package, never
-through a system font folder, and fall back to Pillow's font if it isn't there.
+Font: Pillow's built-in font only has plain English letters, so "José" would show up as "Jos□". We use
+DejaVu Sans, which has accents, Greek and Cyrillic. Its files are in this repo (clipit/fonts), so the title
+card looks the same on every computer.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import unicodedata
 from functools import cache
 from pathlib import Path
@@ -20,8 +18,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
+Font = ImageFont.FreeTypeFont
 RGBA = tuple[int, int, int, int]
+FONTS = Path(__file__).parent / "fonts"
 
 SLATE_900, SLATE_800 = (15, 23, 42), (30, 41, 59)
 SLATE_200, SLATE_400 = (226, 232, 240), (148, 163, 184)
@@ -33,23 +32,9 @@ BADGE_ALPHA = 115  # the pill is only 45% dark: readable, yet the play behind it
 
 
 @cache
-def _dejavu_folder() -> Path | None:
-    spec = importlib.util.find_spec("matplotlib")
-    if spec is None or not spec.submodule_search_locations:
-        return None
-    folder = Path(next(iter(spec.submodule_search_locations))) / "mpl-data" / "fonts" / "ttf"
-    return folder if (folder / "DejaVuSans.ttf").is_file() else None
-
-
-@cache
 def font(size: int, bold: bool = False) -> Font:
-    """A scalable font of this pixel size (DejaVu Sans if available, else Pillow's own)."""
-    folder = _dejavu_folder()
-    if folder is not None:
-        path = folder / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")
-        if path.is_file():
-            return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default(size=size)
+    """DejaVu Sans at this pixel size."""
+    return ImageFont.truetype(str(FONTS / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")), size)
 
 
 def _glyph(font_: Font, char: str) -> tuple[tuple[int, int], bytes]:
