@@ -96,7 +96,7 @@ flowchart LR
   person, finds them again in the next look, and takes the one slide, zoom and turn that most of them agree on. The
   tracker moves everybody's last box along with it before it matches them. This costs about 16 seconds for a
   10-minute film.
-- **Stage B (milliseconds).** Starting from the player you picked, ClipIt follows your id forward and
+- **Stage B (0.07 seconds, or 0.6 for a 90-minute game).** Starting from the player you picked, ClipIt follows your id forward and
   backward. When your id disappears (someone ran in front of you, or you left the frame) it looks for a
   person **near where you were last seen** whose **jersey colors match**. The search circle grows the
   longer you're gone, and after 3 seconds it only accepts a near-perfect color match.
@@ -109,7 +109,7 @@ flowchart LR
 - **Filling gaps.** One button walks you from gap to gap: tap yourself, or say "I'm not here". While you keep
   skipping, the steps grow, so a long warm-up takes a few taps.
 - **Fixing it.** If the box ever jumps to someone else, pause there and tap yourself. That adds an
-  "anchor", and Stage B re-runs from it in milliseconds, with no new AI pass.
+  "anchor", and Stage B re-runs from it at once, with no new AI pass.
 - **Late taps still work.** People notice a wrong box a second or two *after* it jumped. So from each fix
   ClipIt also walks **backward** and compares that answer with the old track (`track_repair.py`):
   - If the two answers agreed (or at least touched) somewhere before your tap, the old track went
@@ -121,7 +121,8 @@ flowchart LR
     between two different people is marked "found again", so it's never counted as a sprint.
   - On real film (below), 369 pretend late taps put the box back on the right player at 371 of the moments we
     checked and on a wrong one at 10, where there had been a gap. No box that was right became wrong. On 8 slightly
-    changed copies of these films it helped at 1,166 moments and hurt at 142 (43 of those had been right).
+    changed copies of these films it helped at 1,166 moments and hurt at 142 (43 of those had been right). Moments when
+    YOLO didn't see the player are left out here.
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -319,7 +320,7 @@ A drawn game is easy to follow. So we ran ClipIt on two real ones: 10 minutes of
 were in each (2 minutes of the basketball, all of the soccer), twice and separately. The two passes disagreed on
 12 of 1,150 answers, which were looked at again. Then we compared ClipIt with those answers.
 
-**What went wrong first.** On the basketball game, the box was on the *wrong player* 61% of the time after one tap.
+**What went wrong first.** On the basketball game, the box was on the *wrong player* 67% of the time after one tap.
 YOLO missed the small players, and after losing somebody ClipIt picked the nearest person in the same jersey.
 
 **Then we didn't trust our own numbers.** We made 24 copies of each film: moved by a few pixels and saved again, or
@@ -327,30 +328,34 @@ shaken like a phone in somebody's hand. On copies that look the same to a person
 the original, which had simply been lucky. So the table shows the range over the copies too, and every change since then
 had to help on all of them together.
 
+**Then we found a hole in our counting.** Sometimes YOLO doesn't see the player at all, and ClipIt still shows a box.
+Our first count skipped those moments, but the box is usually on somebody else. Now they count as wrong, in every
+number below. That doubled "wrong person" for the basketball film, from 3% to 6%.
+
 | At the moments we checked | Basketball: first version | now | 24 copies | Soccer: first version | now | 24 copies |
 | --- | --- | --- | --- | --- | --- | --- |
 | Players YOLO finds | 77% | **92%** | 92-97% | 93% | **97%** | 93-98% |
-| One tap: box on the wrong person | 61% | **1%** | 0-1% | 35% | **1%** | 0-1% |
-| One tap: box on you | 14% | 4% | 3-4% | 38% | 18% | 9-16% |
-| Gaps filled: box on you | | **54%** | 41-57% | | **61%** | 46-54% |
-| Gaps filled: box on the wrong person | | **3%** | 3-9% | | **3%** | 0-5% |
+| One tap: box on the wrong person | 67% | **1%** | 1-2% | 38% | **1%** | 0-2% |
+| One tap: box on you | 12% | 4% | 3-4% | 36% | 18% | 9-16% |
+| Gaps filled: box on you | | **52%** | 39-53% | | **60%** | 45-52% |
+| Gaps filled: box on the wrong person | | **6%** | 6-15% | | **4%** | 0-6% |
 | Taps (and skips) for each minute of film | | 8 (5) | 6-9 (5-6) | | 4 (4) | 4-6 (6-7) |
-| Suggested plays that really show you | | 26 of 27 | 84-100% | | 16 of 16 | 92-100% |
+| Suggested plays that really show you | | 24 of 27 | 79-100% | | 16 of 16 | 87-100% |
 
-(The rest are gaps, or moments when the player wasn't in the picture.) One tap now covers *less* of the game than
+(The rest are gaps, moments when the player wasn't in the picture, and about 1% where we can't tell.) One tap now covers *less* of the game than
 in the first version, on purpose: most of what it used to cover was somebody else.
 
-**What helped most** was the elimination rule (see "Teammates" in step 2). Before it, 27% of the plays ClipIt suggested
-on the 24 basketball copies showed somebody else. Now it's 9%, for 2 more taps a minute. In soccer it went from 5% to
+**What helped most** was the elimination rule (see "Teammates" in step 2). Before it, 35% of the plays ClipIt suggested
+on the 24 basketball copies showed somebody else. Now it's 13%, for 2 more taps a minute. In soccer it went from 7% to
 3%.
 
 - **A shaky phone.** Eight of the 24 copies shake badly. That used to break the tracker's ids twice as often, because
   every player jumped away from where they should be. Since ClipIt measures the camera, a badly shaken film works
   almost as well as a steady one.
 - **Two teams in similar colors.** We painted the jerseys in both films, for example navy against light blue. In
-  basketball that used to put the box on the wrong person at 26% of the moments; now it's 9% (6% with the real
-  colors). In soccer it went from 9% to 4%. A black-and-white film is harder still (10-13% in basketball), and so
-  are two teams in exactly the same shirt (4-12% in soccer).
+  basketball that used to put the box on the wrong person at 32% of the moments; now it's 14% (10% with the real
+  colors). In soccer it went from 10% to 5%. A black-and-white film is harder still (16-19% in basketball), and so
+  are two teams in exactly the same shirt (5-13% in soccer).
 - **Phone films can slow down in the dark**, for example from 30 to 15 pictures a second. ClipIt used to work out the
   time from the picture's number, and on a film like that it was up to 6.6 seconds off. Now it reads each picture's
   own time and is right to the frame.
@@ -358,6 +363,13 @@ on the 24 basketball copies showed somebody else. Now it's 9%, for 2 more taps a
   it missed had 1 second swapped for the same game half a second or a second later (see the limits below). On reels
   cut from the shaken films it was right about all 40 honest copies and all 40 forged ones.
 - **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
+- **A whole game.** We have no labelled 90-minute film, so we put the 10-minute one together nine times, each time
+  cropped and colored a little differently. ClipIt read it at 2.5 to 3 times real time, so a whole game should take
+  31 to 37 minutes. (Should: the laptop's battery got too low after 52 of the 90 minutes. We tested the steps after that
+  with the short film's boxes, repeated.) Clips from minute 88 were cut at exactly the right picture, and the checker
+  was right about all 12 copies we made (5 honest, 7 forged). Going big also showed what was wrong: phone films didn't fit under the 2 GB
+  upload limit, the progress bar stood still for 30 seconds at the end, a waiting reel didn't say why it was
+  waiting, and 12 suggested plays were too few. Those are fixed.
 
 The films aren't in this repo. Basketball: Hardwick Community Television, CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0.
 Both are from Wikimedia Commons.
@@ -368,9 +380,11 @@ In one sentence: tracking can lose players in crowds; verification proves a clip
 film, and is strongest when the source is an official school stream/Hudl upload.
 
 - **Tracking loses you in crowds, and a real game needs a lot of taps.** On the basketball film it took about
-  8 taps and 5 skips for each minute, and even then about 1 box in 10 was on somebody else (1 in 7 when both teams wear
+  8 taps and 5 skips for each minute, and even then about 1 box in 6 was on somebody else (1 in 4 when both teams wear
   similar colors). Fill the gaps around your best moments, not the whole game, and watch each play before you keep it:
-  about 1 suggested play in 11 shows somebody else.
+  about 1 suggested play in 8 shows somebody else.
+- **A whole game takes patience.** ClipIt does one job at a time, so a reel waits while a film is being read. If the
+  server stops in the middle of a film, it has to start that film again, which can cost half an hour.
 - **We tested on two real games.** The shaky and the painted films are made from those two, so they are no proof for
   every camera, sport and gym.
 - Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to

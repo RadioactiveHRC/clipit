@@ -162,6 +162,10 @@ means.
 
 ## Next
 
-All six milestones and the blur are built. What is left is **more real film**. Two films were measured (README,
-"Tested on real film"). Still untested: a shaky hand-held phone, two teams in similar colors, a whole game. Write
-down what goes wrong before changing numbers.
+All six milestones and the blur are built. What is left is **more real film**. Two games were measured, plus shaken and
+repainted copies of them and a 90-minute film made of one of them (README, "Tested on real film"). Still untested: a
+real whole game with halftime and substitutions, tracked from start to finish, and other sports and gyms. Write down
+what goes wrong before changing numbers.
+
+When you score a track, count the moments when YOLO missed the player but ClipIt shows a box. That box is usually on
+somebody else, and leaving those moments out made the numbers look twice as good as they were.
