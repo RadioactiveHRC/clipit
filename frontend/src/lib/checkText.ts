@@ -89,7 +89,7 @@ function titleLine(result: CheckResult): Line | null {
         at,
         good: false,
         text: `The title card was changed${where}`,
-        detail: `It isn't the card ClipIt made for ${name}: something on it is different.`,
+        detail: "It isn't the card ClipIt made for this reel: something on it is different.",
       };
     case "unclear":
       return {

@@ -170,3 +170,40 @@ def test_another_athletes_card_is_not_the_same_card(tmp_path, game):
     theirs = fp.shrink(m5.read_frames(path)[5])
     ours = title_card.picture_from_text(game.verify["a"]["manifest"]["reel"]["title_card"]["picture"])
     assert title_card.compare_cards(theirs, ours) == title_card.CHANGED
+
+
+SHAPES = [(1280, 720), (640, 360), (960, 720), (406, 720), (720, 1280)]
+ADDRESSES = ["k3j9x2m4qa", "iiiiiiiiii", "mwmwmwmwmw"]  # any address, the narrowest and the widest
+
+
+def drawn_card(size: tuple[int, int], reel_id: str, **change) -> np.ndarray:
+    player = {"name": "José Martínez", "number": "10", "position": "Midfielder", "grad_year": 2028, **change}
+    card = overlays.title_card(size, player, f"localhost:3000/v/{reel_id}").convert("RGB")
+    return fp.shrink(np.asarray(card)[:, :, ::-1])
+
+
+@pytest.mark.parametrize("address", ADDRESSES)
+@pytest.mark.parametrize("size", SHAPES)
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": "Ava Chen", "number": "7"},
+        {"name": "Juan Martínez"},
+        {"number": "7"},
+        {"number": "", "position": "", "grad_year": None},
+    ],
+)
+def test_a_card_from_another_reel_is_changed_whatever_its_address_is(size, address, change):
+    """Every reel has its own random address on the card. It must not decide what we say about the name."""
+    signed, seen = drawn_card(size, ADDRESSES[0]), drawn_card(size, address, **change)
+    assert title_card.compare_cards(seen, signed) == title_card.CHANGED
+
+
+@pytest.mark.parametrize("size", SHAPES)
+def test_the_fixed_words_look_the_same_on_every_card(size):
+    """compare_cards uses them to find out how bad a copy is, so nothing may push them around."""
+    cards = [drawn_card(size, address) for address in ADDRESSES]
+    cards.append(drawn_card(size, "a", name="Bo", position=""))
+    words = [card[title_card.WORDS_ROWS].astype(int) for card in cards]
+    assert all(np.abs(other - words[0]).max() <= 1 for other in words[1:])
+    assert np.ptp(words[0]) > 60  # and they really are in these rows

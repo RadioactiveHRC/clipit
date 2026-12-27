@@ -147,16 +147,27 @@ def title_card(size: tuple[int, int], player: dict, short_url: str) -> Image.Ima
         draw.text((width / 2, y), text, font=f, fill=color, anchor="ma")
         y += line_height + gap
 
-    # Bottom: a drawn check mark + "Verified by ClipIt · localhost:3000/v/k3j9x2m4qa".
-    footer = f"{VERIFIED} · {short_url}"
+    _draw_footer(draw, size, short_url, max_text)
+    return image
+
+
+def _draw_footer(draw: ImageDraw.ImageDraw, size: tuple[int, int], short_url: str, max_text: float) -> None:
+    """The bottom of the title card: a check mark and "Verified by ClipIt", and the reel's address below.
+
+    The words have a line of their own, so they are in exactly the same place on every card. On one line with
+    the address, a wide address pushed them aside. title_card.py needs them to stay where they are.
+    """
+    width, height = size
+    unit, color = height / 720, EMERALD_LIGHT
     check, space = round(30 * unit), 10 * unit
-    footer_font = _fitted(draw, footer, round(24 * unit), max_text - check - space, bold=False)
-    x = (width - (check + space + _text_width(draw, footer, footer_font))) / 2
-    top = height - round(80 * unit)
+    words_font = _fitted(draw, VERIFIED, round(24 * unit), max_text - check - space, bold=False)
+    x = (width - (check + space + _text_width(draw, VERIFIED, words_font))) / 2
+    top = height - round(88 * unit)
     draw.ellipse((x, top, x + check, top + check), fill=EMERALD)
     draw_check(draw, x, top, check, WHITE, round(3 * unit))
-    draw.text((x + check + space, top + check / 2), footer, font=footer_font, fill=EMERALD_LIGHT, anchor="lm")
-    return image
+    draw.text((x + check + space, top + check / 2), VERIFIED, font=words_font, fill=color, anchor="lm")
+    url_font = _fitted(draw, short_url, round(24 * unit), max_text, bold=False)
+    draw.text((width / 2, height - round(36 * unit)), short_url, font=url_font, fill=color, anchor="mm")
 
 
 def badge(frame: tuple[int, int], short_url: str) -> Image.Image:
