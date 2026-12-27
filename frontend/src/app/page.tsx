@@ -74,6 +74,7 @@ export default function Home() {
               <li>If the signed record itself was touched.</li>
             </Card>
             <Card title="It can't tell you">
+              <li>Who the player is. The name is what the person who made the reel typed in.</li>
               <li>If the game film was edited before it was uploaded. A film from the school or Hudl is the best start.</li>
               <li>If the sound was changed. Only the picture is compared.</li>
               <li>

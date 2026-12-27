@@ -33,8 +33,8 @@ export function DemoChallenge() {
           state.message
         ) : (
           <>
-            Run <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm">make demo</code> once (about a
-            minute), then reload this page. You can also upload your own game film.
+            Run <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm">make demo</code> once (one to
+            three minutes), then reload this page. You can also upload your own game film.
           </>
         )}
       </p>

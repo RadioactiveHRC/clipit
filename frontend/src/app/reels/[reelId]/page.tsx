@@ -5,6 +5,8 @@ import ReelView, { ReelSkeleton } from "@/components/ReelView";
 
 export const metadata: Metadata = {
   title: "Your highlight reel — ClipIt Verified",
+  // Unlisted, like the verify page: anybody with the link can open it, but nobody should find it by searching.
+  robots: { index: false, follow: false },
 };
 
 export default function ReelPage({ params }: PageProps<"/reels/[reelId]">) {

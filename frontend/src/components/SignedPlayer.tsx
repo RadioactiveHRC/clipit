@@ -26,6 +26,10 @@ export function SignedPlayer({ player }: { player: PlayerInfo }) {
         These details are signed. The title card in the video you were sent should say exactly the same. A small
         change, like one digit, can be too small for ClipIt to spot, so compare them yourself.
       </p>
+      <p className="text-sm text-slate-700">
+        The person who made the reel typed these details. ClipIt proves which game film the clips come from, not who
+        the player is.
+      </p>
     </div>
   );
 }
