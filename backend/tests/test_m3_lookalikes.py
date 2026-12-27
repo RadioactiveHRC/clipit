@@ -50,6 +50,30 @@ def test_with_teammates_around_you_must_turn_up_where_you_should_be(widths_away,
     assert (points[-1].box is not None) is found
 
 
+@pytest.mark.parametrize("teammate_at, found", [(300, False), (400, True)])
+def test_somebody_new_is_only_you_if_it_cant_be_the_teammate_who_vanished_too(teammate_at, found):
+    # You and a teammate both vanish. 0.6 seconds later one of you is back where you were. From 5 body
+    # widths away the teammate could have run there; from 7.5 widths nobody is that fast.
+    def people(i):
+        if i < LOST_AT:
+            return [you(), player(box_at(teammate_at), 2, RED)]
+        return [you(3, 100)] if i >= LOST_AT + 5 else []
+
+    assert (follow(make_frames(30, people), START)[-1].box is not None) is found
+
+
+def test_somebody_who_was_on_screen_with_you_is_never_you_even_if_they_looked_different_then():
+    # Player 3 stood in the shade (their red looked brown), so they didn't count as a lookalike.
+    teammate = player(box_at(400), 2, RED)
+
+    def people(i):
+        if i < LOST_AT:
+            return [you(), teammate, player(box_at(150), 3, BLUE)]
+        return [teammate, player(box_at(110), 3, RED)]
+
+    assert all(p.box is None for p in follow(make_frames(30, people), START)[LOST_AT:])
+
+
 def test_an_opponent_next_to_you_changes_nothing():
     # Nobody else wears red here, so red is proof: you are found again, late and further away.
     def people(i):

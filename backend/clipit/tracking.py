@@ -14,7 +14,8 @@ How following works, in plain words:
    in a circle that grows the longer they are gone. Finding them is a "re-acquisition".
 4. Teammates wear the same jersey, so once we have seen a LOOKALIKE next to the athlete, colors can't
    prove who somebody is. Then we only believe a match right where the athlete should be, right after
-   losing them. Otherwise they stay lost: a gap the athlete can see and fix beats a wrong player.
+   losing them, and only if it can't be one of the teammates (lookalikes.py). Otherwise they stay lost:
+   a gap the athlete can see and fix beats a wrong player.
 """
 
 from __future__ import annotations
@@ -26,8 +27,9 @@ from dataclasses import dataclass, field, replace
 # importing it lets everything about tracking one player be found in this one module.
 from .camera import CameraMove
 from .geometry import Box, blend, center, iou, nearest_frame_index
-from .jersey import color_similarity
+from .jersey import MIN_COLOR_SIMILARITY, color_similarity
 from .jersey import torso_histogram as torso_histogram
+from .lookalikes import Lookalikes
 from .track_repair import repair_before_fix
 
 
@@ -68,7 +70,6 @@ ANCHOR_MIN_IOU = 0.3  # an anchor must overlap a detection this much to "snap" t
 SEARCH_RADIUS_BOX_WIDTHS = 1.5  # right after losing the athlete, look this far from where they were
 RADIUS_GROWTH_PER_SECOND = 1.0  # ...and widen the circle by this much for every second they stay lost
 MAX_SEARCH_RADIUS_BOX_WIDTHS = 15.0  # the circle stops growing here
-MIN_COLOR_SIMILARITY = 0.6  # a candidate's jersey must match at least this well (1.0 = identical)
 MAX_LOST_SECONDS = 3.0  # after this long, demand a much closer jersey match (STRICT_...)
 STRICT_COLOR_SIMILARITY = 0.8  # far away and long gone: only a near-identical jersey will do
 MIN_SIZE_RATIO, MAX_SIZE_RATIO = 0.5, 2.0  # a candidate's height vs the athlete's usual height...
@@ -83,12 +84,12 @@ CONFIDENT_SIMILARITY = 0.7  # ...the jersey clearly matches...
 CONFIDENT_MAX_OVERLAP = 0.1  # ...and nobody else's box overlaps (their colors would mix in)
 HIST_LEARNING_RATE = 0.1  # how fast the remembered jersey colors adapt (slow on purpose)
 SIZE_LEARNING_RATE = 0.3  # how fast the remembered size adapts (a bit faster: people run at the camera)
-# With lookalikes around, a match must be this close to where the athlete should be, this soon. Measured on
-# a real soccer and a real basketball game: matches within 1 box width were right 3 times out of 4, from 1
-# to 2 widths 4 times out of 10, further away never (0 of 24).
+# With lookalikes around, a match must be this close to where the athlete should be, this soon, and pass the
+# elimination in lookalikes.py. Measured on a real basketball and a real soccer game, each made 24 times with
+# other small bumps, gaps filled by a careful user: the box was on somebody else 16% -> 6% of the time in
+# basketball (soccer 3% -> 2%) and on the athlete 45% -> 51% (47% -> 50%), together with camera.py.
 LOOKALIKE_REACH_BOX_WIDTHS = 1.0
 LOOKALIKE_LOST_SECONDS = 1.0
-SAME_PERSON_MIN_IOU = 0.5  # two boxes that overlap this much are one person that YOLO boxed twice
 MAX_PROJECT_SECONDS = 1.0  # when lost, guess they kept running for at most this long
 BLINK_SECONDS = 0.4  # the same tracker id back within this time: YOLO blinked, the athlete wasn't lost
 
@@ -163,7 +164,7 @@ class _Follower:
     lost: bool = False
     whole_view: bool = True  # was the last box a whole person (not cut off or half hidden)?
     velocity: tuple[float, float] = (0.0, 0.0)  # pixels per second, in the direction we walk
-    lookalikes: set[int] = field(default_factory=set)  # see _note_lookalikes()
+    lookalikes: Lookalikes = field(default_factory=Lookalikes)  # who else wears their colors
 
 
 def _size(box: Box) -> tuple[float, float]:
@@ -184,22 +185,11 @@ def _start_at(frame: SampledFrame, anchor: Anchor) -> tuple[TrackPoint, _Followe
     best = max(frame.people, key=lambda p: iou(p.box, anchor.box), default=None)
     if best is not None and iou(best.box, anchor.box) >= ANCHOR_MIN_IOU:
         follower = _Follower(best.box, best.hist, best.track_id, frame.t, _size(best.box))
-        _note_lookalikes(follower, frame, best)
+        follower.lookalikes.note(frame, best, best.hist)
         return TrackPoint(frame.t, best.box, best.conf, best.track_id, "anchor"), follower
     # A "manual point": nobody was detected there, so we start from the athlete's own box.
     follower = _Follower(anchor.box, None, None, frame.t, _size(anchor.box))
     return TrackPoint(frame.t, anchor.box, 1.0, None, "anchor"), follower
-
-
-def _note_lookalikes(follower: _Follower, frame: SampledFrame, athlete: Person) -> None:
-    """Remember who else wears the athlete's colors. They are on screen together, so they are NOT them."""
-    for person in frame.people:
-        boxed_twice = iou(person.box, athlete.box) >= SAME_PERSON_MIN_IOU
-        if person.track_id is None or boxed_twice or follower.hist is None:
-            continue
-        if color_similarity(follower.hist, person.hist) >= MIN_COLOR_SIMILARITY:
-            follower.lookalikes.add(person.track_id)
-    follower.lookalikes.discard(athlete.track_id)
 
 
 def _search_box(follower: _Follower, seconds_lost: float) -> Box:
@@ -246,7 +236,8 @@ def _better_jersey_nearby(
     if similarity >= MIN_COLOR_SIMILARITY:
         return None  # a good match: trust the tracker
     others = [p for p in frame.people if p is not person]
-    better = reacquire(_search_box(follower, seconds), follower.hist, others, seconds, follower.lookalikes)
+    teammates = set(follower.lookalikes.teammates)
+    better = reacquire(_search_box(follower, seconds), follower.hist, others, seconds, teammates)
     if better is not None and color_similarity(follower.hist, better.hist) >= similarity + SWAP_MARGIN:
         return better
     return None
@@ -255,12 +246,17 @@ def _better_jersey_nearby(
 def _search(follower: _Follower, frame: SampledFrame, seconds_lost: float) -> Person | None:
     """Look for the lost athlete by jersey colors around where they were probably heading."""
     box, people = _search_box(follower, seconds_lost), frame.people
-    if follower.lookalikes or follower.hist is None:  # colors can't prove who it is: be strict
+    known = follower.lookalikes
+    if known.teammates or follower.hist is None:  # colors can't prove who it is: be strict
+        width, spot = _usual_width(follower), center(box)
         if seconds_lost > LOOKALIKE_LOST_SECONDS + 1e-6:
             return None
-        reach = LOOKALIKE_REACH_BOX_WIDTHS * _usual_width(follower)
-        people = [p for p in people if math.dist(center(p.box), center(box)) <= reach]
-    return reacquire(box, follower.hist, people, seconds_lost, follower.lookalikes)
+        if known.one_could_be_at(spot, frame, follower.last_seen_t, width):
+            return None
+        reach = LOOKALIKE_REACH_BOX_WIDTHS * width
+        people = [p for p in people if math.dist(center(p.box), spot) <= reach]
+        return reacquire(box, follower.hist, people, seconds_lost, known.with_athlete)
+    return reacquire(box, follower.hist, people, seconds_lost)
 
 
 def _is_confident(follower: _Follower, frame: SampledFrame, person: Person) -> bool:
@@ -296,7 +292,7 @@ def _remember(follower: _Follower, frame: SampledFrame, person: Person) -> None:
     if confident:
         # The size is learned slowly too, so a few half-hidden frames can't shrink it.
         follower.size = tuple(blend(list(follower.size), [width, height], SIZE_LEARNING_RATE))
-    _note_lookalikes(follower, frame, person)
+    follower.lookalikes.note(frame, person, follower.hist)
     follower.box, follower.track_id = person.box, person.track_id
     follower.last_seen_t, follower.lost = frame.t, False
 
