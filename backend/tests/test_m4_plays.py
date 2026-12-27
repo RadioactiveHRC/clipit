@@ -18,6 +18,7 @@ from clipit.plays import (
     HOT_PERCENTILE,
     MAX_PLAY_SECONDS,
     MAX_PLAYS,
+    MAX_PLAYS_LONG,
     MERGE_GAP_SECONDS,
     MIN_HOT_SCORE,
     MIN_PLAY_SECONDS,
@@ -27,6 +28,7 @@ from clipit.plays import (
     PlayWindow,
     find_plays,
     hot_threshold,
+    most_plays,
 )
 from tests.plays_fakes import hot_totals
 
@@ -268,6 +270,15 @@ def test_default_cap_is_twelve_plays():
     assert len(plays) == MAX_PLAYS
     # The three weakest (seconds 3, 9 and 15) are the ones left out.
     assert [p.peak_t for p in plays] == pytest.approx([3.0 + 6 * k for k in range(14, 2, -1)])
+
+
+def test_a_whole_game_gets_more_plays_than_a_short_film():
+    """With 12 for everybody, a 90-minute game lost 43 of its 55 plays, and number 13 was as good as 12."""
+    assert [most_plays(60 * minutes) for minutes in (0, 10, 36, 60, 90, 200)] == [12, 12, 12, 20, 30, 30]
+    hot = {10 + 60 * k: 0.4 + 0.005 * k for k in range(88)}  # one moment a minute
+    plays = find_plays(hot_totals(90 * 60, hot), 90 * 60.0, threshold=0.3)
+    assert len(plays) == MAX_PLAYS_LONG
+    assert plays[0].peak_t == 10 + 60 * 87  # still the best first
 
 
 # --- find_plays: the threshold ---

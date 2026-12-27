@@ -36,11 +36,12 @@ from .play_scores import (
 )
 
 __all__ = [
-    "BALL_REACH_BODY_HEIGHTS", "DEFAULT_WEIGHTS", "HOT_PERCENTILE", "MAX_PLAYS", "MAX_PLAY_SECONDS",
-    "MERGE_GAP_SECONDS", "MIN_HOT_SCORE", "MIN_PLAY_SECONDS", "MIN_VISIBLE", "PAD_AFTER_SECONDS",
-    "PAD_BEFORE_SECONDS", "PlayWindow", "ball_scores", "carry_over", "combine_scores", "effective_weights",
-    "find_plays", "hot_threshold", "loudness_from_windows", "loudness_scores", "normalize_per_game",
-    "raw_speeds", "reasons_for", "seconds_count", "speed_scores", "visibility", "window_loudness",
+    "BALL_REACH_BODY_HEIGHTS", "DEFAULT_WEIGHTS", "HOT_PERCENTILE", "MAX_PLAYS", "MAX_PLAYS_LONG",
+    "MAX_PLAY_SECONDS", "MERGE_GAP_SECONDS", "MIN_HOT_SCORE", "MIN_PLAY_SECONDS", "MIN_VISIBLE",
+    "PAD_AFTER_SECONDS", "PAD_BEFORE_SECONDS", "PlayWindow", "ball_scores", "carry_over", "combine_scores",
+    "effective_weights", "find_plays", "hot_threshold", "loudness_from_windows", "loudness_scores",
+    "most_plays", "normalize_per_game", "raw_speeds", "reasons_for", "seconds_count", "speed_scores",
+    "visibility", "window_loudness",
 ]  # fmt: skip
 
 MIN_PLAY_SECONDS = 4.0  # shorter than this and a recruiter can't tell what happened
@@ -48,7 +49,9 @@ MAX_PLAY_SECONDS = 10.0  # longer than this and it stops being a highlight
 PAD_BEFORE_SECONDS = 2.0  # lead-up before the action starts...
 PAD_AFTER_SECONDS = 1.5  # ...and a moment after it, so the play makes sense
 MERGE_GAP_SECONDS = 1.0  # hot seconds with at most 1 quiet second between them are one moment
-MAX_PLAYS = 12  # nobody watches more than about a dozen plays
+MAX_PLAYS = 12  # a dozen plays to choose from is enough for a short film...
+SECONDS_PER_PLAY = 180  # ...a longer one gets a play for every 3 minutes...
+MAX_PLAYS_LONG = 30  # ...but nobody wants to go through more than this
 MIN_HOT_SCORE = 0.3  # a second must score at least this to be hot, even in a dull game...
 HOT_PERCENTILE = 85  # ...and be in this game's top 15%
 
@@ -135,6 +138,11 @@ def _separate(windows: list[list[float]], min_len: float, max_len: float) -> lis
     return result
 
 
+def most_plays(duration: float) -> int:
+    """How many plays to suggest for a film this long: 12 up to 36 minutes, 30 from 90 minutes on."""
+    return min(max(MAX_PLAYS, int(duration // SECONDS_PER_PLAY)), MAX_PLAYS_LONG)
+
+
 def find_plays(
     totals: list[float],
     duration: float,
@@ -144,7 +152,7 @@ def find_plays(
     max_len: float = MAX_PLAY_SECONDS,
     pad_before: float = PAD_BEFORE_SECONDS,
     pad_after: float = PAD_AFTER_SECONDS,
-    max_plays: int = MAX_PLAYS,
+    max_plays: int | None = None,
 ) -> list[PlayWindow]:
     """The best plays, best first. See the rules in this file's docstring (numbered in the helpers)."""
     count = min(len(totals), seconds_count(duration))
@@ -174,9 +182,9 @@ def find_plays(
             continue  # only the film's last sliver (after its last 0.1 s mark) was hot: no play
         peak = max(seconds, key=lambda i: (totals[i], -i))
         plays.append(PlayWindow(round(start, 1), round(end, 1), float(peak), totals[peak]))
-    # Rule 8: best first (earlier first on a tie), at most max_plays.
+    # Rule 8: best first (earlier first on a tie), and not more than somebody wants to go through.
     plays.sort(key=lambda p: (-p.score, p.start))
-    return plays[:max_plays]
+    return plays[: most_plays(duration) if max_plays is None else max_plays]
 
 
 # --- Turning windows into the plays the athlete reviews ---
