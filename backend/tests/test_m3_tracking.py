@@ -9,6 +9,7 @@ are in test_m3_follow.py; the fake players both files use are in tracking_fakes.
 import json
 import math
 
+import cv2
 import numpy as np
 import pytest
 
@@ -151,6 +152,19 @@ def test_torso_histogram_same_shirt_matches_even_with_different_head_and_legs():
     a = torso_histogram(player_picture("red", head="yellow", legs="green", sides="cyan"), SHIRT_BOX)
     b = torso_histogram(player_picture("red", head="blue", legs="magenta", sides="green"), SHIRT_BOX)
     assert color_similarity(a, b) > 0.9
+
+
+@pytest.mark.parametrize("hue", range(0, 180, 5))
+def test_torso_histogram_any_shirt_still_looks_like_itself_in_other_light(hue):
+    """A little more sun moves the hue by a few steps. That must not matter more for red than for blue."""
+
+    def shirt(hue):
+        plain = np.full((100, 40, 3), (hue % 180, 200, 200), np.uint8)
+        return torso_histogram(cv2.cvtColor(plain, cv2.COLOR_HSV2BGR), (0, 0, 40, 100))
+
+    for change in (-4, 4):
+        assert color_similarity(shirt(hue), shirt(hue + change)) > 0.65
+    assert color_similarity(shirt(hue), shirt(hue + 25)) < 0.4  # but red is not orange
 
 
 def test_torso_histogram_different_shirts_do_not_match():

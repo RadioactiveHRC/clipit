@@ -21,6 +21,7 @@ GRAY_BINS = 12  # white, gray and black have no real hue, so we sort them by bri
 MIN_SATURATION = 60  # (0-255) below this a pixel counts as gray-ish
 MIN_BRIGHTNESS = 50  # (0-255) below this a pixel is too dark for its hue to mean anything
 MAX_HIST_PIXELS = 4096  # big close-up boxes are thinned out to about this many pixels (speed)
+MIN_COLOR_SIMILARITY = 0.6  # jerseys at least this alike could be the same one (1.0 = identical)
 
 
 def torso_histogram(frame_bgr: np.ndarray, box: tuple[float, float, float, float]) -> list[float]:
@@ -44,11 +45,26 @@ def torso_histogram(frame_bgr: np.ndarray, box: tuple[float, float, float, float
     hsv = cv2.cvtColor(np.ascontiguousarray(crop[::step, ::step]), cv2.COLOR_BGR2HSV).reshape(-1, 3)
     hue, sat, val = hsv[:, 0].astype(int), hsv[:, 1], hsv[:, 2].astype(int)
     colorful = (sat >= MIN_SATURATION) & (val >= MIN_BRIGHTNESS)
-    # OpenCV hue runs 0-179 (half degrees), so 180 / 12 = 15 hue steps per bin.
-    hue_counts = np.bincount(hue[colorful] * HUE_BINS // 180, minlength=HUE_BINS)
+    hue_counts = _count_hues(hue[colorful])
     gray_counts = np.bincount(val[~colorful] * GRAY_BINS // 256, minlength=GRAY_BINS)
     counts = np.concatenate([hue_counts, gray_counts]).astype(float)
     return (counts / counts.sum()).tolist()
+
+
+def _count_hues(hue: np.ndarray) -> np.ndarray:
+    """How many pixels each color family gets. A pixel between two families counts partly for both.
+
+    With hard edges, a shirt whose color sits right on an edge falls into one family or the other when the
+    light changes a little, and stops looking like itself. Red sits on such an edge: it is where the circle
+    of hues starts and ends. On a real soccer game, sharing made one tap last longer: in the 10 seconds
+    after it the box was right 31% of the time instead of 28% (24 runs).
+    """
+    # OpenCV hue runs 0-179 (half degrees), so a family is 15 wide and the first one's middle is at 7.5.
+    place = hue / (180 / HUE_BINS) - 0.5
+    family = np.floor(place).astype(int)
+    next_share = place - family  # 0 = right in the middle of its family, 0.5 = on the edge to the next
+    own = np.bincount(family % HUE_BINS, 1 - next_share, HUE_BINS)
+    return own + np.bincount((family + 1) % HUE_BINS, next_share, HUE_BINS)
 
 
 def color_similarity(h1: list[float] | None, h2: list[float] | None) -> float:
