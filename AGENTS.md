@@ -22,7 +22,7 @@ The `Status` list in `README.md` says which milestone is done. What comes next i
 | Command | What it does |
 | --- | --- |
 | `make setup` | Makes `backend/.venv` and installs both halves (once) |
-| `make demo` | Draws the demo game and runs it through the whole pipeline (once, about a minute) |
+| `make demo` | Draws the demo game and runs it through the whole pipeline (once, one to three minutes) |
 | `make dev` | API on http://localhost:8000 and website on http://localhost:3000 |
 | `make check` | Lint, tests and a production build. **Run it before every commit** |
 | `cd backend && .venv/bin/pytest -q tests/test_m5_reel_check.py` | One test file |

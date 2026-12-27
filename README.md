@@ -6,8 +6,12 @@ Built for Cosmo Hacks 2026 (High School division).
 
 ## The problem
 
-In 2026, athletes started using AI video tools to insert fake plays into their highlight tapes. A recruiter
-watching a 3-minute reel has no way to tell whether a play really happened, or happened in that game.
+In 2026, some athletes started [doctoring their highlight videos with AI tools](https://frontofficesports.com/article/ai-enhanced-college-sports-recruiting-reels-football/).
+Scouts say they can still spot most of it, like a runner who crosses the same yard line twice. But checking takes
+time, small programs have the least of it, and the tools keep getting better. It also hurts honest athletes, whose
+best play can look suspicious too.
+
+When coaches doubt a clip, they open the full game film. ClipIt makes that step one click.
 
 ## What ClipIt does
 
@@ -15,6 +19,29 @@ watching a 3-minute reel has no way to tell whether a play really happened, or h
 2. ClipIt follows you through the game, finds your biggest plays, and cuts a highlight reel.
 3. Every clip gets a signed, checkable link back to the original footage. Anyone can open the link, or
    upload a reel to check it, and see exactly where each clip came from in the full game.
+
+## Try it (Mac, no GPU needed)
+
+You need git, Python 3.11 or newer, Node.js 20.19 or newer, about 2 GB of disk space and an internet connection for
+the setup. You don't need any footage.
+
+```bash
+git clone https://github.com/RadioactiveHRC/clipit.git
+cd clipit
+make setup   # installs everything into this folder (a minute or two)
+make demo    # draws a made-up game and turns it into a signed reel (once, one to three minutes)
+make dev     # starts the website on http://localhost:3000 and the API on http://localhost:8000
+```
+
+Then open http://localhost:3000. The home page plays a copy of the demo reel with a goal in it that never happened.
+Try to find it, then ask ClipIt.
+
+- `make setup` prints warnings from npm about eslint versions. They are harmless.
+- If your `python3` is too old, name a newer one: `make setup PYTHON=python3.13`.
+- If port 3000 is taken: `PORT=3001 CLIPIT_FRONTEND_ORIGIN=http://localhost:3001 make dev`. If port 8000 is taken:
+  `NEXT_PUBLIC_API_URL=http://localhost:8001 make dev API_PORT=8001`.
+- `make check` runs every check: ruff and eslint, the tests and a production build. It takes a few minutes. Run it
+  before every commit.
 
 ## Status
 
@@ -271,27 +298,6 @@ frontend/   Next.js website
 storage/    local files in dev (videos, clips, manifests, signing key). Never committed.
 ```
 
-## Setup (Mac, no GPU needed)
-
-You need Python 3.11+ and Node.js 20+. ffmpeg comes with the `imageio-ffmpeg` Python package, so you
-don't need to install it separately (a system ffmpeg is used if you have one).
-
-```bash
-make setup   # creates backend/.venv and installs everything
-make demo    # draws a made-up game and turns it into a signed reel (once, about a minute)
-make dev     # API on http://localhost:8000, website on http://localhost:3000
-```
-
-`make demo` needs no footage: the game is drawn by code (`backend/clipit/demo/`) and then goes through the same
-steps as a real upload, with the real YOLO model. Because we drew it, we know where every player really was, so
-the script also checks that the tracker followed the right one before it calls the demo ready.
-
-Run every check before committing:
-
-```bash
-make check   # ruff + eslint, pytest, next build
-```
-
 ## Tested on real film
 
 A drawn game is easy to follow. So we ran ClipIt on two real ones: 10 minutes of a
@@ -353,6 +359,10 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **Verification compares a clip with the film somebody uploaded.** It can't know whether that film itself was
   edited before the upload. A film from the school's official stream or Hudl is the strongest start, and
   anyone who has that film can compare its SHA-256 with the one on the verify page.
+- **The name is only what somebody typed.** ClipIt proves which film the clips come from, not who the player is.
+  Anybody can put any name on their own reel, and it will be signed. What gets caught is a name that was changed later.
+- **ClipIt runs on one computer for now.** The link on a badge starts with `localhost`, so it only opens there. To
+  share reels, ClipIt has to run on a server, with that server's address in `CLIPIT_PUBLIC_URL`.
 - **The sound isn't checked**, only the picture.
 - **Very short or very small changes can pass:** a flash of 0.15 seconds or less, or a second or so of a clip
   swapped for nearly the same moment of the same film (with a camera that doesn't move, we could swap 1 second
