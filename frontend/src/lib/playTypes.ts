@@ -69,6 +69,7 @@ export type ReelStatus = "rendering" | "done" | "error";
 export type PublicReel = {
   reel_id: string;
   status: ReelStatus;
+  waiting?: boolean; // "rendering", but another job is using the computer: this one hasn't started
   error: string | null;
   progress: number; // 0..1
   created_at: string; // ISO 8601 UTC

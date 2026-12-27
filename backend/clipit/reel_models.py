@@ -26,6 +26,7 @@ class PublicReel(BaseModel):
 
     reel_id: str
     status: str
+    waiting: bool = False  # "rendering", but another job is using the computer: ours hasn't started
     error: str | None
     progress: float
     created_at: str

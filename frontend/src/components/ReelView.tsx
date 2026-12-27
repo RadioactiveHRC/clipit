@@ -23,7 +23,7 @@ export function ReelSkeleton() {
 function renderingJob(reel: PublicReel): Job {
   return {
     name: "reel",
-    status: "running",
+    status: reel.waiting ? "queued" : "running",
     progress: reel.progress,
     message: "",
     eta_seconds: null,

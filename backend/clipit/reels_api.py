@@ -169,6 +169,7 @@ def _reel_job(store: Storage, meta: dict, reel_id: str, report: jobs.Reporter) -
 
     failed = RENDER_FAILED  # what to tell the athlete if something below breaks
     try:
+        save(waiting=False)
         film = store.local_path(source_key(meta))
         size, rate = (reel["width"], reel["height"]), Fraction(reel["rate"])
         plans = [ClipPlan(**clip) for clip in reel["plan"]]
@@ -244,6 +245,7 @@ def _plan_reel(
         "video_id": meta["id"],
         "source_sha256": meta["sha256"],  # which exact original file these clips were cut from
         "status": "rendering",
+        "waiting": True,  # until its job starts: a whole game being read can take half an hour
         "error": None,
         "progress": 0.0,
         "created_at": _now(),

@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from clipit import media, overlays, reel_files, reel_render, reels_api
+from clipit import jobs, media, overlays, reel_files, reel_render, reels_api
 from clipit.app import app
 from clipit.media import ffmpeg_exe
 
@@ -260,6 +260,28 @@ def test_only_one_reel_at_a_time(client, found, monkeypatch):
     assert second.status_code == 202 and second.json()["status"] == "done"
     listed = client.get(f"/api/videos/{video_id}/reels").json()
     assert [r["reel_id"] for r in listed] == [second.json()["reel_id"], first["reel_id"]]  # newest first
+
+
+def test_a_reel_says_when_it_is_waiting_for_another_job(client, found, monkeypatch):
+    """Behind a whole game being read "Making your reel... 0%" stood still for 20 minutes, with no reason."""
+    video_id, _ = found
+    waiting = {}  # the job, until the computer is free
+    monkeypatch.setattr(jobs, "start_job", lambda video, name, work, store: waiting.update(work=work))
+    reel_id = make_reel(client, video_id, ["p1"]).json()["reel_id"]
+    reel = client.get(f"/api/reels/{reel_id}").json()
+    assert (reel["status"], reel["waiting"]) == ("rendering", True)
+
+    seen = []
+    render = reel_render.render_reel
+
+    def look_first(*args, **kwargs):
+        seen.append(client.get(f"/api/reels/{reel_id}").json())
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(reel_render, "render_reel", look_first)
+    waiting["work"](lambda progress, message: None)
+    assert (seen[0]["status"], seen[0]["waiting"]) == ("rendering", False)
+    assert client.get(f"/api/reels/{reel_id}").json()["status"] == "done"
 
 
 def test_reel_parts_left_by_a_stopped_server_are_deleted_at_startup(store):
