@@ -147,12 +147,14 @@ export function TrackSummary({ track, onSeek }: { track: Track; onSeek: (t: numb
   const sample = 1 / track.sample_fps;
   const lost = lostSeconds(allGaps, sample);
   const gaps = gapsToFill(allGaps, sample);
+  // A few seconds of a long game would round to "0%", as if we had never found you.
+  const found = coverage > 0 && coverage < 0.01 ? "<1%" : formatPercent(coverage);
   const inGaps = gaps.length > 0 ? `in ${gaps.length} ${gaps.length === 1 ? "gap" : "gaps"}` : "in short blinks";
 
   return (
     <section aria-label="Tracking summary" className="flex flex-col gap-3">
       <dl className="grid grid-cols-3 gap-3">
-        <Stat label="Found you" value={formatPercent(coverage)} hint="of the game" />
+        <Stat label="Found you" value={found} hint="of the game" />
         <Stat label="Found you again" value={String(reacquisitions)} hint={reacquisitions === 1 ? "time" : "times"} />
         <Stat label="Lost you" value={lost < 60 ? formatLength(lost) : formatClock(lost)} hint={lost > 0 ? inGaps : "never"} />
       </dl>

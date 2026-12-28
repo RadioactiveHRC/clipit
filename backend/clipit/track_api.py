@@ -231,7 +231,10 @@ def refollow(store: Storage, video_id: str) -> dict:
 
 
 def _done_message(track: dict) -> str:
-    return f"Found you in {round(track['summary']['coverage'] * 100)}% of the game."
+    found = track["summary"]["coverage"]
+    # One tap can cover 25 seconds of a 90-minute game. Rounded, that would say we found nobody at all.
+    share = "less than 1%" if 0 < found < 0.01 else f"{round(found * 100)}%"
+    return f"Found you in {share} of the game."
 
 
 # --- Background jobs ---

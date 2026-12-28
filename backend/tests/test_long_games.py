@@ -1,4 +1,4 @@
-"""What only goes wrong on a full-length game: memory, waiting in line, and an upload that was cut off."""
+"""What only goes wrong on a full-length game: memory, rounding, and an upload that was cut off."""
 
 import gzip
 import weakref
@@ -89,3 +89,16 @@ def test_the_detections_are_saved_quickly(disk):
     raw = disk.read_bytes(detections_key(VIDEO))
     assert gzip.decompress(raw)
     assert raw[8] != 2  # this byte of a .gz file is 2 if it was squeezed as hard as possible
+
+
+# --- What it says when it's done ---
+
+
+@pytest.mark.parametrize(
+    ("coverage", "share"),
+    [(0.0, "0%"), (0.0047, "less than 1%"), (0.01, "1%"), (0.873, "87%"), (1.0, "100%")],
+)
+def test_a_short_find_in_a_long_game_is_not_called_nothing(coverage, share):
+    """25.5 seconds of a 90-minute game are 0.47%. "Found you in 0%" sounds like half an hour for nothing."""
+    message = track_api._done_message({"summary": {"coverage": coverage}})
+    assert message == f"Found you in {share} of the game."
