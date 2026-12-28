@@ -363,13 +363,19 @@ on the 24 basketball copies showed somebody else. Now it's 13%, for 2 more taps 
   it missed had 1 second swapped for the same game half a second or a second later (see the limits below). On reels
   cut from the shaken films it was right about all 40 honest copies and all 40 forged ones.
 - **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
-- **A whole game.** We have no labelled 90-minute film, so we put the 10-minute one together nine times, each time
-  cropped and colored a little differently. ClipIt read it at 2.5 to 3 times real time, so a whole game should take
-  31 to 37 minutes. (Should: the laptop's battery got too low after 52 of the 90 minutes. We tested the steps after that
-  with the short film's boxes, repeated.) Clips from minute 88 were cut at exactly the right picture, and the checker
-  was right about all 12 copies we made (5 honest, 7 forged). Going big also showed what was wrong: phone films didn't fit under the 2 GB
-  upload limit, the progress bar stood still for 30 seconds at the end, a waiting reel didn't say why it was
-  waiting, and 12 suggested plays were too few. Those are fixed.
+- **A whole game.** We have no labelled 90-minute film, so we put the 10-minute one together nine times (eight of them
+  cropped and colored a little differently) in 1080p and 12 GB, like a long phone film. ClipIt read all 90 minutes in
+  **33 minutes**, while other programs were running too. No step needed more than 2.5 GB of memory.
+  - *The plays.* The first tap covered only 25 seconds. A script that knows the right answers then made 123 more taps and
+    85 skips in nine 2-minute stretches; the other 72 minutes got none. ClipIt suggested 29 plays. In all of them the box
+    was mostly on the right player, but in 10 it was wrong at one or two of the moments we checked. It's the same player
+    in the same 2 minutes nine times, so this says nothing new about how often ClipIt is right.
+  - *The reel.* All 6 clips, from minute 8 to minute 88, were cut at exactly the right picture. The checker was right
+    about the 5 honest and 7 forged copies we made of that reel.
+  - *What was wrong.* Phone films didn't fit under the 2 GB upload limit, the progress bar stood still for 30 seconds at
+    the end, a waiting reel didn't say why it was waiting, 12 suggested plays were too few, and 25 seconds were called
+    "0% of the game". Those are fixed. The limit is 12 GB now, about 95 minutes of a film like this one; a longer film
+    has to be uploaded in two halves.
 
 The films aren't in this repo. Basketball: Hardwick Community Television, CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0.
 Both are from Wikimedia Commons.
