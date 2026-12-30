@@ -380,3 +380,16 @@ def test_follow_a_longer_miss_is_still_lost_even_with_the_same_id():
     points = follow(frames, START)
     assert all(p.source == "lost" for p in points[10:16])
     assert points[16].source == "reacquired" and summarize(points)["reacquisitions"] == 1
+
+
+def test_follow_lets_go_when_the_id_slides_onto_a_referee():
+    # From a real game: A walks past a referee, and A's id stays on the referee. Some of the referee's
+    # picture looks like A's (0.45: the wall behind them), so the box sat there for 10 seconds.
+    referee = jersey({0: 0.45, 12: 0.55})
+
+    def people(i):
+        return [player(box_at(100 + 5 * i), 1, RED)] if i < 10 else [player(box_at(150), 1, referee)]
+
+    points = follow(make_frames(60, people), START)
+    assert all(p.box is not None for p in points[:10])
+    assert all(p.box is None for p in points[10:])  # a gap, not a box on somebody else

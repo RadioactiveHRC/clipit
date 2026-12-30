@@ -77,8 +77,11 @@ SIZE_SLACK_PER_SECOND = 0.25  # ...and those limits loosen 25% per second lost (
 MAX_SIZE_SLACK = 1.5  # ...up to 1.5x looser (0.33x to 3x)
 MIN_WIDTH_TO_HEIGHT = 0.4  # a whole person is about this wide for their height; thinner = cut off
 COLOR_WEIGHT = 0.7  # the best candidate is 70% "same colors" + 30% "close to where they were"
-SAME_TRACK_MIN_SIMILARITY = 0.4  # trackers sometimes swap ids; a wildly different jersey means a swap
-SWAP_MARGIN = 0.2  # ...so does a so-so jersey when someone nearby matches this much better
+# Trackers sometimes swap ids; a very different jersey means a swap. At 0.4 the box could slide from a player
+# onto a referee and stay there. Measured with the gaps filled, 0.5 put it on somebody else less often:
+# 11% -> 8% in a whole basketball game and in 24 shaken copies of another one, 3% -> 2% in ice hockey.
+SAME_TRACK_MIN_SIMILARITY = 0.5
+SWAP_MARGIN = 0.2  # a so-so jersey means a swap too, when someone nearby matches this much better
 CONFIDENT_CONF = 0.5  # only learn from frames where YOLO is at least this sure...
 CONFIDENT_SIMILARITY = 0.7  # ...the jersey clearly matches...
 CONFIDENT_MAX_OVERLAP = 0.1  # ...and nobody else's box overlaps (their colors would mix in)
