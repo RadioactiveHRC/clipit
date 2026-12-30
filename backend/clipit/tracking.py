@@ -79,7 +79,7 @@ MIN_WIDTH_TO_HEIGHT = 0.4  # a whole person is about this wide for their height;
 COLOR_WEIGHT = 0.7  # the best candidate is 70% "same colors" + 30% "close to where they were"
 # Trackers sometimes swap ids; a very different jersey means a swap. At 0.4 the box could slide from a player
 # onto a referee and stay there. Measured with the gaps filled, 0.5 put it on somebody else less often:
-# 11% -> 8% in a whole basketball game and in 24 shaken copies of another one, 3% -> 2% in ice hockey.
+# 10% -> 7% in a whole basketball game, 10% -> 8% in 24 copies of another one, 3% -> 2% in ice hockey.
 SAME_TRACK_MIN_SIMILARITY = 0.5
 SWAP_MARGIN = 0.2  # a so-so jersey means a swap too, when someone nearby matches this much better
 CONFIDENT_CONF = 0.5  # only learn from frames where YOLO is at least this sure...
@@ -90,7 +90,8 @@ SIZE_LEARNING_RATE = 0.3  # how fast the remembered size adapts (a bit faster: p
 # With lookalikes around, a match must be this close to where the athlete should be, this soon, and pass the
 # elimination in lookalikes.py. Measured on a real basketball and a real soccer game, each made 24 times with
 # other small bumps, gaps filled by a careful user: the box was on somebody else 16% -> 6% of the time in
-# basketball (soccer 3% -> 2%) and on the athlete 45% -> 51% (47% -> 50%), together with camera.py.
+# basketball (soccer 3% -> 2%) and on the athlete 45% -> 51% (47% -> 50%), together with camera.py. (An older
+# count, without the moments when YOLO missed the athlete. With them, the 6% was 10%.)
 LOOKALIKE_REACH_BOX_WIDTHS = 1.0
 LOOKALIKE_LOST_SECONDS = 1.0
 MAX_PROJECT_SECONDS = 1.0  # when lost, guess they kept running for at most this long

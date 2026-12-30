@@ -12,8 +12,10 @@ copy tries to pip-install an extra package the first time it runs. The idea fits
 4. Anything still unmatched becomes a new person with a new id.
 5. People we haven't matched for LOST_SECONDS are forgotten.
 
-In both rounds an id never moves to somebody in clearly different colors, however well the boxes
-overlap. That is what happens when two players from different teams run past each other.
+In both rounds an id never jumps to somebody in clearly different colors, however well the boxes
+overlap. That is what happens when two players from different teams run past each other. The remembered
+colors change a little with every look, so an id can still slide to somebody else slowly. That's why
+tracking.py checks the jersey again (SAME_TRACK_MIN_SIMILARITY).
 """
 
 from __future__ import annotations
