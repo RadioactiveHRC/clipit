@@ -90,7 +90,8 @@ flowchart LR
   [ByteTrack](https://arxiv.org/abs/2110.06864)-style tracker (`backend/clipit/bytetrack.py`) gives each
   person an id that stays the same from frame to frame. For every person it also saves a **jersey color
   fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
-  An id doesn't move to somebody in clearly different colors, even when two players run through each other.
+  An id doesn't jump to somebody in clearly different colors, even when two players run through each other. It can
+  still slide there slowly (see the referee in "Two whole games").
 - **A moving camera.** When a hand-held phone shakes or the camera pans, everybody jumps across the picture
   without taking a step. So ClipIt watches the *background* (`camera.py`): it picks up to 300 spots that are not on a
   person, finds them again in the next look, and takes the one slide, zoom and turn that most of them agree on. The
@@ -119,10 +120,11 @@ flowchart LR
     (only frames where you had been lost get filled in).
   - It reaches back at most 5 seconds, and only as far as the backward walk keeps seeing you. A join
     between two different people is marked "found again", so it's never counted as a sprint.
-  - On real film (below), 369 pretend late taps put the box back on the right player at 371 of the moments we
-    checked and on a wrong one at 10, where there had been a gap. No box that was right became wrong. On 8 slightly
-    changed copies of these films it helped at 1,166 moments and hurt at 142 (43 of those had been right). Moments when
-    YOLO didn't see the player are left out here.
+  - On the two short real films (below) we tried 371 pretend late taps. The repair put the box back on the right player
+    326 times and on a wrong one 11 times, where there had been a gap. In the two whole games it helped 255 times and
+    hurt 23 times, and on 48 slightly changed copies of the short films it helped 6,217 times and hurt 511 times (in 103
+    of those the box had been right). One moment can count more than once here, for different taps. Moments when YOLO
+    didn't see the player are left out.
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -161,7 +163,7 @@ flowchart LR
 - **Your name never touches the ffmpeg command line.** The title card and badge are drawn as images with
   Pillow and laid over the video, so typing something tricky in the name box can't change what ffmpeg does.
 - Speed on a laptop CPU: finding plays in a 10-minute game takes about half a second; an 8-clip reel takes
-  about 4 seconds.
+  about 4 seconds without the blur (see "Two whole games" for reels with it).
 
 ### 4. Sign the reel so anyone can check it
 
@@ -313,12 +315,13 @@ storage/    local files in dev (videos, clips, manifests, signing key). Never co
 
 ## Tested on real film
 
-A drawn game is easy to follow. So we ran ClipIt on two real ones: 10 minutes of a
+A drawn game is easy to follow. So we ran ClipIt on real ones. We started with two short films: 10 minutes of a
 [school basketball game](https://commons.wikimedia.org/wiki/File:Boys_Varsity_Basketball_v._Harwood_-_January_22,_2026.webm)
 (1080p, a camera that pans and zooms, a crowd behind the court) and 56 seconds of a
 [soccer match](https://commons.wikimedia.org/wiki/File:Kuna-Zona_175456.webm). Claude Code marked where 5 players
 were in each (2 minutes of the basketball, all of the soccer), twice and separately. The two passes disagreed on
-12 of 1,150 answers, which were looked at again. Then we compared ClipIt with those answers.
+12 of 1,150 answers, which were looked at again. Then we compared ClipIt with those answers. Two whole games came later
+(see "Two whole games" below).
 
 **What went wrong first.** On the basketball game, the box was on the *wrong player* 67% of the time after one tap.
 YOLO missed the small players, and after losing somebody ClipIt picked the nearest person in the same jersey.
@@ -330,69 +333,106 @@ had to help on all of them together.
 
 **Then we found a hole in our counting.** Sometimes YOLO doesn't see the player at all, and ClipIt still shows a box.
 Our first count skipped those moments, but the box is usually on somebody else. Now they count as wrong, in every
-number below. That doubled "wrong person" for the basketball film, from 3% to 6%.
+number below. That doubled "wrong person" for the basketball film at the time, from 3% to 6%.
 
 | At the moments we checked | Basketball: first version | now | 24 copies | Soccer: first version | now | 24 copies |
 | --- | --- | --- | --- | --- | --- | --- |
 | Players YOLO finds | 77% | **92%** | 92-97% | 93% | **97%** | 93-98% |
-| One tap: box on the wrong person | 67% | **1%** | 1-2% | 38% | **1%** | 0-2% |
-| One tap: box on you | 12% | 4% | 3-4% | 36% | 18% | 9-16% |
-| Gaps filled: box on you | | **52%** | 39-53% | | **60%** | 45-52% |
-| Gaps filled: box on the wrong person | | **6%** | 6-15% | | **4%** | 0-6% |
-| Taps (and skips) for each minute of film | | 8 (5) | 6-9 (5-6) | | 4 (4) | 4-6 (6-7) |
-| Suggested plays that really show you | | 24 of 27 | 79-100% | | 16 of 16 | 87-100% |
+| One tap: box on the wrong person | 67% | **1%** | 1% | 38% | **0%** | 0-1% |
+| One tap: box on you | 12% | 3% | 3-4% | 36% | 17% | 8-14% |
+| Gaps filled: box on you | | **50%** | 40-54% | | **59%** | 45-52% |
+| Gaps filled: box on the wrong person | | **5%** | 5-13% | | **4%** | 0-7% |
+| Taps (and skips) for each minute of film | | 9 (5) | 6-9 (5-7) | | 5 (4) | 4-7 (6-7) |
+| Suggested plays that really show you | | 29 of 30 | 78-97% | | 16 of 16 | 92-100% |
 
 (The rest are gaps, moments when the player wasn't in the picture, and about 1% where we can't tell.) One tap now covers *less* of the game than
 in the first version, on purpose: most of what it used to cover was somebody else.
 
-**What helped most** was the elimination rule (see "Teammates" in step 2). Before it, 35% of the plays ClipIt suggested
-on the 24 basketball copies showed somebody else. Now it's 13%, for 2 more taps a minute. In soccer it went from 7% to
-3%.
+**What helped most** was the elimination rule (see "Teammates" in step 2). Before it, 33% of the plays ClipIt suggested
+on the 24 basketball copies showed somebody else. The rule took that to 13%, for 2 more taps a minute, and the referee
+fix (below) to 10%, for about 1 more. In soccer it went from 5% to 3%.
 
 - **A shaky phone.** Eight of the 24 copies shake badly. That used to break the tracker's ids twice as often, because
   every player jumped away from where they should be. Since ClipIt measures the camera, a badly shaken film works
   almost as well as a steady one.
 - **Two teams in similar colors.** We painted the jerseys in both films, for example navy against light blue. In
-  basketball that used to put the box on the wrong person at 32% of the moments; now it's 14% (10% with the real
-  colors). In soccer it went from 10% to 5%. A black-and-white film is harder still (16-19% in basketball), and so
-  are two teams in exactly the same shirt (5-13% in soccer).
+  basketball that used to put the box on the wrong person at 32% of the moments; now it's 13% (8% on the 24
+  copies in the real colors). In soccer it went from 10% to 5%. A black-and-white film can be harder still (12-18% in basketball), and so
+  can two teams in exactly the same shirt (5-12% in soccer).
 - **Phone films can slow down in the dark**, for example from 30 to 15 pictures a second. ClipIt used to work out the
   time from the picture's number, and on a film like that it was up to 6.6 seconds off. Now it reads each picture's
   own time and is right to the frame.
 - **The checker** passed all 28 honest copies of reels cut from these films, and caught 48 of 50 forged ones. The two
   it missed had 1 second swapped for the same game half a second or a second later (see the limits below). On reels
-  cut from the shaken films it was right about all 40 honest copies and all 40 forged ones.
+  cut from the shaken films it was right about all 40 honest copies and all 40 forged ones. On reels cut from the two
+  whole games it was right about all 8 honest files (4 of them shrunk copies) and all 6 forged ones. Those were easy
+  ones: 2 seconds or a whole clip swapped for a moment at least 10 minutes away.
 - **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
-- **A whole game.** We have no labelled 90-minute film, so we put the 10-minute one together nine times (eight of them
-  cropped and colored a little differently) in 1080p and 12 GB, like a long phone film. ClipIt read all 90 minutes in
-  **33 minutes**, while other programs were running too. No step needed more than 2.5 GB of memory.
-  - *The plays.* The first tap covered only 25 seconds. A script that knows the right answers then made 123 more taps and
-    85 skips in nine 2-minute stretches; the other 72 minutes got none. ClipIt suggested 29 plays. In all of them the box
-    was mostly on the right player, but in 10 it was wrong at one or two of the moments we checked. It's the same player
-    in the same 2 minutes nine times, so this says nothing new about how often ClipIt is right.
-  - *The reel.* All 6 clips, from minute 8 to minute 88, were cut at exactly the right picture. The checker was right
-    about the 5 honest and 7 forged copies we made of that reel.
-  - *What was wrong.* Phone films didn't fit under the 2 GB upload limit, the progress bar stood still for 30 seconds at
-    the end, a waiting reel didn't say why it was waiting, 12 suggested plays were too few, and 25 seconds were called
-    "0% of the game". Those are fixed. The limit is 12 GB now, about 95 minutes of a film like this one; a longer film
-    has to be uploaded in two halves.
+- **A very long file.** Before we had a whole game, we put the 10-minute film together nine times, in 1080p and 12 GB.
+  That showed what breaks with a long phone film: it didn't fit under the 2 GB upload limit, a waiting reel didn't say
+  why it was waiting, 12 suggested plays were too few, and 25 seconds were called "0% of the game". Those are fixed. The
+  progress bar also stood still for 30 seconds at the end; now it's about 10. The limit is 12 GB now, about 95 minutes
+  of a film like that one; a longer film has to be uploaded in two halves.
 
-The films aren't in this repo. Basketball: Hardwick Community Television, CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0.
-Both are from Wikimedia Commons.
+### Two whole games
+
+Then we ran every step on two whole games: a 99-minute
+[school basketball game](https://commons.wikimedia.org/wiki/File:Boys_Varsity_Basketball_v._Thetford_-_January_8,_2026.webm)
+with warm-up, halftime and substitutions, and a 68-minute
+[youth ice hockey game](https://commons.wikimedia.org/wiki/File:CZ_Jesenice_U18_10_10_2017.webm) (a new sport for
+ClipIt, with fast pans and players who change every minute; its breaks were already cut out). In each we marked 4 or 5
+players in two separate minutes, twice, as before. The two passes disagreed on 8 of 1,159 answers. A script that knows
+those answers did the tapping, here and in the tables above. It never taps the wrong player, so you may do a bit worse.
+
+| At the moments we checked | Basketball | Ice hockey |
+| --- | --- | --- |
+| Players YOLO finds | 94% | 96% |
+| One tap: box on the wrong person | 2% | 1% |
+| One tap: box on you | 10% | 10% |
+| Gaps filled: box on you | 57% | 43% |
+| Gaps filled: you aren't in the picture, and there is no box | 13% | 43% |
+| Gaps filled: a gap | 22% | 12% |
+| Gaps filled: box on the wrong person | **7%** | **2%** |
+| Taps (and skips) for each minute of film | 8 (5) | 4 (8) |
+| Suggested plays with the box on you more often than on somebody else | 25 of 28 | 19 of 21 |
+| Suggested plays with the box on you more than half of the time | 18 of 28 | 17 of 21 |
+
+- **What went wrong.** In the basketball game the box slid from a player onto a **referee** and stayed there for 10
+  seconds. The tracker had kept the same id, and ClipIt only doubted an id when the jersey was *very* different. We made
+  it stricter: in this game "wrong person" fell from 10% to 7%, and on the 24 basketball copies from 10% to 8%. It
+  costs a little: up to 1 more tap a minute, and one tap now covers less. Hockey wasn't used to choose the number, and
+  it got better too (3% to 2%). Soccer stayed about the same. The mistakes that are left in this game are about half
+  teammates and half opponents who ran through the player. On the other films they are mostly teammates.
+- **Breaks.** The script only tapped in the two marked minutes. No play was suggested in the warm-up, at halftime or on a
+  sponsor card, and no tap from before halftime put a box on anybody in the minute we marked after it. In a wider test,
+  2 of 172 single taps put a box on somebody more than 5 minutes away.
+- **The reels.** We made one reel from each game, with other players blurred. All 10 clips were cut in the right place,
+  to within 1/30 of a second. The basketball reel has clips from both halves.
+- **Time.** On an Apple M5 laptop that was also busy with other work, ClipIt read the basketball game (1080p, 60 pictures
+  a second) in **36 minutes** and the hockey game in **30**, with about 3 GB of memory (4 GB at most in the later steps).
+  ClipIt can't open the .webm files from Commons, so we saved them as .mp4 first (6.8 GB and 4.7 GB). After that a new
+  tap took less than a second, finding plays 5 to 7 seconds, and each blurred reel (27 and 40 seconds long) less than 40
+  seconds.
+- **What this doesn't show.** We marked 2 minutes of each game, not all of it. And both basketball films show the same
+  school, very likely in the same gym, so they don't show how ClipIt does in another one.
+
+The films aren't in this repo. All four are from Wikimedia Commons. Both basketball games: Hardwick Community Television,
+CC BY 4.0. Soccer: Quahadi, CC BY-SA 3.0. Ice hockey: Anando Nikolic, CC BY 3.0.
 
 ## Honest limits
 
 In one sentence: tracking can lose players in crowds; verification proves a clip matches the uploaded source
 film, and is strongest when the source is an official school stream/Hudl upload.
 
-- **Tracking loses you in crowds, and a real game needs a lot of taps.** On the basketball film it took about
-  8 taps and 5 skips for each minute, and even then about 1 box in 6 was on somebody else (1 in 4 when both teams wear
-  similar colors). Fill the gaps around your best moments, not the whole game, and watch each play before you keep it:
-  about 1 suggested play in 8 shows somebody else.
+- **Tracking loses you in crowds, and a real game needs a lot of taps.** In basketball it took 8 or 9 taps and 5 skips
+  for each minute, so a whole game would take hundreds. Even then about 1 box in 10 was on somebody else (1 in 7 on the
+  changed copies, 1 in 5 when both teams wear similar colors). Fill the gaps around your best moments, not the whole game, and watch each play before you
+  keep it: about 1 suggested play in 10 shows somebody else.
 - **A whole game takes patience.** ClipIt does one job at a time, so a reel waits while a film is being read. If the
   server stops in the middle of a film, it has to start that film again, which can cost half an hour.
-- **We tested on two real games.** The shaky and the painted films are made from those two, so they are no proof for
-  every camera, sport and gym.
+- **We tested on four real films**, in three sports, and marked 1 or 2 minutes of each. Both basketball games are from the
+  same school, and the shaky and painted films are made from two of the four. That's no proof for every camera, sport
+  and gym.
 - Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to
   your teammate, one tap makes it right from that moment on, and back to where it jumped if that was in the last
   5 seconds.
@@ -434,7 +474,7 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **A really tiny copy can be called altered although it's honest.** It happened to 1 of 16 unblurred reels when we
   shrunk them to a quarter of their size (that one was then 100 pixels wide). Ask for a bigger copy before you
   believe it.
-- The checker's limits come from test games we built, and held up on two real films. Two isn't many.
+- The checker's limits come from test games we built, and held up on four real films. Four isn't many.
 - **The blur hides faces and numbers, not everything.** Someone right next to you can be sharp too. ClipIt softens
   their head, but only when YOLO sees that you are two people. When you jump with an arm up, the oval grows with
   you and can show a few faces in the stands. A face that fills half the picture is soft, but you can still see its

@@ -162,10 +162,11 @@ means.
 
 ## Next
 
-All six milestones and the blur are built. What is left is **more real film**. Two games were measured, plus shaken and
-repainted copies of them and a 90-minute film made of one of them, which went through every step (README, "Tested on
-real film"). Still untested: a real whole game with halftime and substitutions, and other sports and gyms. Write down
-what goes wrong before changing numbers.
+All six milestones and the blur are built. What is left is **more real film**. Four films in three sports were measured,
+two of them whole games that went through every step, plus shaken and repainted copies of the short ones (README, "Tested
+on real film"). Still untested: basketball in another gym, other sports, a slow upload over a real network, and HDR phone
+film in a finished reel. Over all films, the most common mistake left is a teammate in the same jersey (in the
+whole basketball game, opponents were about as common). Write down what goes wrong before changing numbers.
 
 When you score a track, count the moments when YOLO missed the player but ClipIt shows a box. That box is usually on
 somebody else, and leaving those moments out made the numbers look twice as good as they were.
