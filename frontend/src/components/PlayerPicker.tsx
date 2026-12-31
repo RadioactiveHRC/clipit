@@ -87,6 +87,7 @@ export default function PlayerPicker({ videoId }: { videoId: string }) {
       }
       if (cancelled) return;
       setVideo(meta);
+      setFatalError(null); // the page may be back from being hidden, with an old error on it
       setSaved(meta.selection);
       setSelectedId(meta.selection?.box.id ?? null);
       // If they already picked someone, reopen that exact moment.

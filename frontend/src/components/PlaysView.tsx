@@ -87,6 +87,7 @@ export default function PlaysView({ videoId }: { videoId: string }) {
         ]);
         if (cancelled) return;
         setVideo(meta);
+        setFatalError(null); // the page may be back from being hidden, with an old error on it
         // A running job wins over old plays: it's about to replace them.
         if (job && isJobActive(job)) setPhase({ kind: "working", job });
         else if (!track) setPhase({ kind: "no-track" });
@@ -140,7 +141,10 @@ export default function PlaysView({ videoId }: { videoId: string }) {
 
   if (phase.kind === "ready") {
     return (
+      // The key gives new plays a fresh list. Next keeps this page while you fix the track, and an old list
+      // with the new plays' time would make a reel of other moments than the ones on screen.
       <PlaysResults
+        key={phase.plays.created_at}
         videoId={videoId}
         video={video}
         track={phase.track}

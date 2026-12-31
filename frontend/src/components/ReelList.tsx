@@ -29,6 +29,7 @@ export function ReelList({ videoId }: { videoId: string }) {
         if (cancelled) return;
         list.forEach(rememberReel); // for the reel page: its way back here, and your unblurred reel
         setReels(list);
+        setError(null); // the page may be back from being hidden, with an old error on it
       },
       (err) => {
         if (!cancelled) setError(describeError(err));

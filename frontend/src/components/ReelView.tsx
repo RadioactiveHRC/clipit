@@ -50,7 +50,9 @@ export default function ReelView({ reelId }: { reelId: string }) {
     let cancelled = false;
     getReel(reelId).then(
       (found) => {
-        if (!cancelled) setReel(found);
+        if (cancelled) return;
+        setReel(found);
+        setLoadError(null); // the page may be back from being hidden, with an old error on it
       },
       (err) => {
         if (!cancelled) setLoadError({ notFound: isNotFound(err), message: describeError(err) });

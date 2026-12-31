@@ -26,7 +26,9 @@ export function DebugVideoPanel({ videoId }: { videoId: string }) {
         if (!cancelled) setJob(existing);
       },
       (err) => {
-        if (!cancelled && !isNotFound(err)) setError(describeError(err)); // 404 just means "never rendered"
+        if (cancelled) return;
+        if (isNotFound(err)) setJob(null); // never rendered, or cleared because you picked another player
+        else setError(describeError(err));
       },
     );
     return () => {

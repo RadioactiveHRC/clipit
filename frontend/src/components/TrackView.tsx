@@ -80,6 +80,7 @@ export default function TrackView({ videoId }: { videoId: string }) {
         ]);
         if (cancelled) return;
         setVideo(meta);
+        setFatalError(null); // the page may be back from being hidden, with an old error on it
         // A running job wins over an old track: it's about to replace it.
         if (job && isJobActive(job)) setPhase({ kind: "working", job });
         else if (track) setPhase({ kind: "ready", track });
@@ -158,8 +159,8 @@ export default function TrackView({ videoId }: { videoId: string }) {
               Following you through the game
             </h2>
             <p className="text-slate-600">
-              The AI looks at about 10 frames per second of the whole game on this computer&apos;s CPU, so a long game
-              takes a few minutes. You only wait once: fixes later are instant.
+              The AI looks at about 10 frames per second of the whole game on this computer&apos;s CPU. A 10-minute film
+              takes a few minutes, a whole game half an hour or more. You only wait once: fixes later are instant.
             </p>
           </div>
           <JobProgress job={phase.job} label="Tracking" connectionError={connectionError} />
