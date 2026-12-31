@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from clipit import detect
-from clipit.demo import build, samples, story
+from clipit.demo import build, film, samples, story
 from clipit.errors import FriendlyError
 
 SHORT_GAME = replace(story.GAME, seconds=20.0)  # long enough for your first sprint, quick enough for a test
@@ -15,16 +16,20 @@ SAMPLED_EVERY = 3  # the tracker looks at every 3rd frame of a 30 fps film
 
 @pytest.fixture
 def perfect_yolo(monkeypatch):
-    """Instead of YOLO: the boxes the story says are right."""
+    """Instead of YOLO: a box right around each player as drawn. Like YOLO's, it gets wide in a sprint."""
 
     class Fake:
         looked_at = 0
         staged = story.stage(SHORT_GAME)
 
         def people(self, n: int) -> list[dict]:
-            boxes = []
-            for name in self.staged.actors:
-                x1, y1, x2, y2 = self.staged.box(name, min(n, self.staged.frames - 1))
+            boxes, n = [], min(n, self.staged.frames - 1)
+            for name, who in self.staged.actors.items():
+                kit = self.staged.story.actors[name].kit
+                picture, left, top = film.pose(kit, who, n, round(self.staged.camera[n]))
+                rows, columns = np.nonzero(picture[:, :, 3])  # the parts that aren't see-through
+                x1, x2 = float(left + columns.min()), float(left + columns.max() + 1)
+                y1, y2 = float(top + rows.min()), float(top + rows.max() + 1)
                 if x2 > 5 and x1 < story.WIDTH - 5:
                     x1, x2 = max(0.0, x1), min(float(story.WIDTH), x2)
                     boxes.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2, "conf": 0.9})

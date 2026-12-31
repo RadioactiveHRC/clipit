@@ -26,6 +26,7 @@ from tests.tracking_fakes import (
     SAMPLE_FPS,
     W,
     box_at,
+    centered_box,
     close_box,
     jersey,
     make_frames,
@@ -393,3 +394,17 @@ def test_follow_lets_go_when_the_id_slides_onto_a_referee():
     points = follow(make_frames(60, people), START)
     assert all(p.box is not None for p in points[:10])
     assert all(p.box is None for p in points[10:])  # a gap, not a box on somebody else
+
+
+def test_follow_keeps_a_player_who_starts_to_sprint():
+    # From the demo game: standing, the box is thin and its middle is all jersey. In a sprint the legs spread,
+    # the box gets three times wider, and most of its middle is grass (0.45). It is still the same player.
+    mostly_grass = jersey({0: 0.45, 4: 0.55})
+
+    def people(i):
+        if i < 10:
+            return [player(centered_box(100, 150), 1, RED)]
+        return [player(centered_box(100 + 8 * (i - 10), 150, w=3 * W), 1, mostly_grass)]
+
+    points = follow(make_frames(40, people), [Anchor(t=0.0, box=centered_box(100, 150))])
+    assert all(p.source in ("anchor", "tracker") for p in points)

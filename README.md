@@ -389,20 +389,26 @@ those answers did the tapping, here and in the tables above. It never taps the w
 | Players YOLO finds | 94% | 96% |
 | One tap: box on the wrong person | 2% | 1% |
 | One tap: box on you | 10% | 10% |
-| Gaps filled: box on you | 57% | 43% |
+| Gaps filled: box on you | 58% | 43% |
 | Gaps filled: you aren't in the picture, and there is no box | 13% | 43% |
 | Gaps filled: a gap | 22% | 12% |
-| Gaps filled: box on the wrong person | **7%** | **2%** |
+| Gaps filled: box on the wrong person | **8%** | **2%** |
 | Taps (and skips) for each minute of film | 8 (5) | 4 (8) |
 | Suggested plays with the box on you more often than on somebody else | 25 of 28 | 19 of 21 |
 | Suggested plays with the box on you more than half of the time | 18 of 28 | 17 of 21 |
 
 - **What went wrong.** In the basketball game the box slid from a player onto a **referee** and stayed there for 10
   seconds. The tracker had kept the same id, and ClipIt only doubted an id when the jersey was *very* different. We made
-  it stricter: in this game "wrong person" fell from 10% to 7%, and on the 24 basketball copies from 10% to 8%. It
+  it stricter: in this game "wrong person" fell from 10% to 8%, and on the 24 basketball copies from 10% to 8%. It
   costs a little: up to 1 more tap a minute, and one tap now covers less. Hockey wasn't used to choose the number, and
   it got better too (3% to 2%). Soccer stayed about the same. The mistakes that are left in this game are about half
   teammates and half opponents who ran through the player. On the other films they are mostly teammates.
+- **Then that fix broke our own demo.** A day later we set ClipIt up from scratch, like a judge would, and `make demo`
+  stopped with an error. When a player starts to sprint, the legs spread, the box gets up to three times wider, and its
+  middle is mostly grass. The stricter rule took that for somebody else. Now a box that got much wider may look less like
+  you. On the four films and 30 of the 48 copies this moved "wrong person" by 0.2 points or less on average. (The
+  24-copies columns and the whole-game plays are from just before it.) The tests had missed it because their stand-in
+  for YOLO drew every box equally wide. Now it draws them like YOLO does.
 - **Breaks.** The script only tapped in the two marked minutes. No play was suggested in the warm-up, at halftime or on a
   sponsor card, and no tap from before halftime put a box on anybody in the minute we marked after it. In a wider test,
   2 of 172 single taps put a box on somebody more than 5 minutes away.

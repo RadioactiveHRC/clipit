@@ -81,6 +81,11 @@ COLOR_WEIGHT = 0.7  # the best candidate is 70% "same colors" + 30% "close to wh
 # onto a referee and stay there. Measured with the gaps filled, 0.5 put it on somebody else less often:
 # 10% -> 7% in a whole basketball game, 10% -> 8% in 24 copies of another one, 3% -> 2% in ice hockey.
 SAME_TRACK_MIN_SIMILARITY = 0.5
+# But in a sprint the legs spread, the box gets wide and its middle is mostly grass: same player, other
+# colors. So a box this much wider than usual for its height may look less like them. The drawn demo game
+# needs this. On the same real films, "box on somebody else" moved by 0.2 points or less on average.
+WIDE_BOX = 1.6
+WIDE_BOX_MIN_SIMILARITY = 0.35
 SWAP_MARGIN = 0.2  # a so-so jersey means a swap too, when someone nearby matches this much better
 CONFIDENT_CONF = 0.5  # only learn from frames where YOLO is at least this sure...
 CONFIDENT_SIMILARITY = 0.7  # ...the jersey clearly matches...
@@ -208,6 +213,13 @@ def _search_box(follower: _Follower, seconds_lost: float) -> Box:
     return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
 
 
+def _min_similarity(follower: _Follower, box: Box) -> float:
+    """How much the jersey must still look like the athlete's: less in a box much wider than usual."""
+    (width, height), (usual_width, usual_height) = _size(box), follower.size
+    is_wide = width * usual_height >= WIDE_BOX * usual_width * height
+    return WIDE_BOX_MIN_SIMILARITY if is_wide else SAME_TRACK_MIN_SIMILARITY
+
+
 def _same_track(follower: _Follower, frame: SampledFrame, seconds: float) -> Person | None:
     """The detection with the athlete's tracker id, unless the tracker gave that id to someone else."""
     if follower.track_id is None:
@@ -218,7 +230,7 @@ def _same_track(follower: _Follower, frame: SampledFrame, seconds: float) -> Per
     reach = search_radius(_usual_width(follower), seconds)
     jumped = math.dist(center(person.box), center(follower.box)) > reach
     different = bool(follower.hist and person.hist) and (
-        color_similarity(follower.hist, person.hist) < SAME_TRACK_MIN_SIMILARITY
+        color_similarity(follower.hist, person.hist) < _min_similarity(follower, person.box)
     )
     if jumped or different:
         follower.track_id = None  # that id belongs to someone else now: stop trusting it

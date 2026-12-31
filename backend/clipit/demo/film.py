@@ -83,19 +83,24 @@ def paste(frame: np.ndarray, picture: np.ndarray, left: int, top: int) -> None:
     frame[y1:y2, x1:x2] = part[:, :, :3] * solid + frame[y1:y2, x1:x2] * (1 - solid)
 
 
-def _draw_player(frame: np.ndarray, kit: figure.Kit, who: Motion, n: int, camera: float) -> None:
+def pose(kit: figure.Kit, who: Motion, n: int, camera: float) -> tuple[np.ndarray, int, int]:
+    """The player's picture in this frame, at the right size, and where its left and top edges go."""
     step = int(who.steps[n] * figure.STEPS) % figure.STEPS
     effort = round(who.effort[n] * (figure.EFFORTS - 1))
     left = bool(who.facing[n] < 0)
     picture = figure.picture(kit, step, effort, left)
     scale = who.height[n] / figure.HEIGHT
     size = (max(1, round(picture.shape[1] * scale)), max(1, round(picture.shape[0] * scale)))
-    picture = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
     hip = 1 - figure.HIP_X if left else figure.HIP_X
+    picture = cv2.resize(picture, size, interpolation=cv2.INTER_AREA)
+    return picture, round(who.x[n] - camera - size[0] * hip), round(who.y[n] - size[1])
+
+
+def _draw_player(frame: np.ndarray, kit: figure.Kit, who: Motion, n: int, camera: float) -> None:
     x, y = who.x[n] - camera, who.y[n]
     shadow = (round(x), round(y)), (round(who.height[n] * 0.2), round(who.height[n] * 0.04))
     cv2.ellipse(frame, *shadow, 0, 0, 360, (36, 92, 40), -1, cv2.LINE_AA)
-    paste(frame, picture, round(x - size[0] * hip), round(y - size[1]))
+    paste(frame, *pose(kit, who, n, camera))
 
 
 def _draw_ball(frame: np.ndarray, x: float, y: float, size: float) -> None:
