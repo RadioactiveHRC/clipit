@@ -38,7 +38,7 @@ export function ReelDone({ reel, playsHref, originalUrl }: ReelDoneProps) {
     <div className="flex flex-col gap-6">
       <section aria-labelledby="reel-player-name" className="flex flex-col gap-3">
         <div>
-          <h2 id="reel-player-name" className="text-2xl font-bold tracking-tight text-slate-900">
+          <h2 id="reel-player-name" className="text-2xl font-bold tracking-tight break-words text-slate-900">
             {reel.player.name}
           </h2>
           {tagline && <p className="text-slate-600">{tagline}</p>}

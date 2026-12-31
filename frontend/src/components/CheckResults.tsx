@@ -73,7 +73,7 @@ export function CheckResults({ result, headingRef }: { result: CheckResult; head
 
       {player && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-lg font-bold tracking-tight text-slate-900">{whoseReel(result.verdict, player.name)}</h3>
+          <h3 className="text-lg font-bold tracking-tight break-words text-slate-900">{whoseReel(result.verdict, player.name)}</h3>
           <SignedPlayer player={player} />
         </div>
       )}
@@ -89,7 +89,7 @@ export function CheckResults({ result, headingRef }: { result: CheckResult; head
           {lines.map((line) => (
             <li key={line.key} className="flex gap-2 py-3">
               <span aria-hidden="true">{mark(line.good)}</span>
-              <div className="min-w-0">
+              <div className="min-w-0 break-words">
                 <p className={`font-medium ${line.good === false ? "text-red-900" : "text-slate-900"}`}>
                   <span className="sr-only">{line.good === false ? "Problem: " : line.good ? "OK: " : "Note: "}</span>
                   {line.text}

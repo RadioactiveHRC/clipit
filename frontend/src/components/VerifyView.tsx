@@ -88,7 +88,7 @@ function VerifyDetails({ info }: { info: VerifyInfo }) {
       <section aria-labelledby={athleteId} className="flex flex-col gap-3">
         <div>
           <p className="text-sm font-semibold text-slate-500">Highlight reel of</p>
-          <h2 id={athleteId} className="text-2xl font-bold tracking-tight text-slate-900">
+          <h2 id={athleteId} className="text-2xl font-bold tracking-tight break-words text-slate-900">
             {manifest.player.name}
           </h2>
           {!info.signature_valid && tagline && <p className="text-slate-600">{tagline}</p>}

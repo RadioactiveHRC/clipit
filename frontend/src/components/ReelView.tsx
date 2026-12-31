@@ -110,7 +110,7 @@ export default function ReelView({ reelId }: { reelId: string }) {
     return (
       <section aria-labelledby="rendering-heading" className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
-          <h2 id="rendering-heading" className="text-xl font-bold tracking-tight text-slate-900">
+          <h2 id="rendering-heading" className="text-xl font-bold tracking-tight break-words text-slate-900">
             Making {reel.player.name}&apos;s reel
           </h2>
           <p className="text-slate-600">
