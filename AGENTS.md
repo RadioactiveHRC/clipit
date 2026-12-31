@@ -110,6 +110,8 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 - The drawn demo and the synthetic tests are much easier than a real game. Before you change a number in `detect.py`,
   `bytetrack.py`, `lookalikes.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real
   film"). One film proves nothing: saving it again can move the result by 10 points. Use many slightly changed copies.
+- **`make check` never runs the real YOLO, so it can't see that `make demo` broke** (it happened once, for a day). After a
+  tracking change, build the demo in an empty folder too: `CLIPIT_STORAGE=/tmp/clipit-demo make demo`.
 
 ## Website: things that will bite you
 

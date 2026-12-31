@@ -408,3 +408,20 @@ def test_follow_keeps_a_player_who_starts_to_sprint():
 
     points = follow(make_frames(40, people), [Anchor(t=0.0, box=centered_box(100, 150))])
     assert all(p.source in ("anchor", "tracker") for p in points)
+
+
+def test_follow_ignores_a_second_box_on_the_same_sprinter():
+    # Also from the demo game: for two frames YOLO boxed the sprinter twice, a thin box inside the wide one.
+    # The thin one looked more like them, so we hopped to it, and then took the wide one for somebody else.
+    mostly_grass = jersey({0: 0.45, 4: 0.55})
+    teammate = player(box_at(900), 5, RED)
+
+    def people(i):
+        if i < 10:
+            return [player(centered_box(100, 150), 1, RED), teammate]
+        x = 100 + 8 * (i - 10)
+        thin = [player(centered_box(x, 150), 9, RED)] if i in (20, 21) else []
+        return [player(centered_box(x, 150, w=3 * W), 1, mostly_grass), teammate, *thin]
+
+    points = follow(make_frames(40, people), [Anchor(t=0.0, box=centered_box(100, 150))])
+    assert all(p.track_id == 1 for p in points)

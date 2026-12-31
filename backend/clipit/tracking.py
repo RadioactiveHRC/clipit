@@ -213,11 +213,10 @@ def _search_box(follower: _Follower, seconds_lost: float) -> Box:
     return (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
 
 
-def _min_similarity(follower: _Follower, box: Box) -> float:
-    """How much the jersey must still look like the athlete's: less in a box much wider than usual."""
+def _is_wide(follower: _Follower, box: Box) -> bool:
+    """Did the athlete's box get much wider than usual? Then they sprint, and its colors are mostly grass."""
     (width, height), (usual_width, usual_height) = _size(box), follower.size
-    is_wide = width * usual_height >= WIDE_BOX * usual_width * height
-    return WIDE_BOX_MIN_SIMILARITY if is_wide else SAME_TRACK_MIN_SIMILARITY
+    return width * usual_height >= WIDE_BOX * usual_width * height
 
 
 def _same_track(follower: _Follower, frame: SampledFrame, seconds: float) -> Person | None:
@@ -229,9 +228,8 @@ def _same_track(follower: _Follower, frame: SampledFrame, seconds: float) -> Per
         return None
     reach = search_radius(_usual_width(follower), seconds)
     jumped = math.dist(center(person.box), center(follower.box)) > reach
-    different = bool(follower.hist and person.hist) and (
-        color_similarity(follower.hist, person.hist) < _min_similarity(follower, person.box)
-    )
+    enough = WIDE_BOX_MIN_SIMILARITY if _is_wide(follower, person.box) else SAME_TRACK_MIN_SIMILARITY
+    different = bool(follower.hist and person.hist) and color_similarity(follower.hist, person.hist) < enough
     if jumped or different:
         follower.track_id = None  # that id belongs to someone else now: stop trusting it
         return None
@@ -246,7 +244,9 @@ def _better_jersey_nearby(
     When two players cross, the tracker can swap their ids. If the id now sits on a so-so match
     while a clearly better match stands right there, we follow the jersey instead of the id.
     """
-    if follower.hist is None:
+    if follower.hist is None or _is_wide(follower, person.box):
+        # YOLO sometimes boxes a sprinter twice, a thin box inside the wide one. The thin one shows more
+        # jersey, but hopping to it lost number 10 in 3 of 17 slightly changed copies of the demo game.
         return None
     similarity = color_similarity(follower.hist, person.hist)
     if similarity >= MIN_COLOR_SIMILARITY:

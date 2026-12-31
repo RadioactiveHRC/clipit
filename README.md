@@ -404,11 +404,11 @@ those answers did the tapping, here and in the tables above. It never taps the w
   it got better too (3% to 2%). Soccer stayed about the same. The mistakes that are left in this game are about half
   teammates and half opponents who ran through the player. On the other films they are mostly teammates.
 - **Then that fix broke our own demo.** A day later we set ClipIt up from scratch, like a judge would, and `make demo`
-  stopped with an error. When a player starts to sprint, the legs spread, the box gets up to three times wider, and its
-  middle is mostly grass. The stricter rule took that for somebody else. Now a box that got much wider may look less like
-  you. On the four films and 30 of the 48 copies this moved "wrong person" by 0.2 points or less on average. (The
-  24-copies columns and the whole-game plays are from just before it.) The tests had missed it because their stand-in
-  for YOLO drew every box equally wide. Now it draws them like YOLO does.
+  stopped with an error. A sprinter's legs spread, so the box gets up to three times wider and shows mostly grass, and the
+  stricter rule took that for somebody else. Now a much wider box may look less like you. In a smaller copy of that film
+  YOLO also boxed the sprinter twice, and we hopped to the wrong box. Of 18 versions of the film, 16 are now at least 95%
+  right (13 with only the first fix). On the four films and 30 of the 48 copies, "wrong person" moved by 0.2 points or less
+  on average. (The 24-copies columns and the whole-game plays are from just before.) The tests had only equally wide boxes.
 - **Breaks.** The script only tapped in the two marked minutes. No play was suggested in the warm-up, at halftime or on a
   sponsor card, and no tap from before halftime put a box on anybody in the minute we marked after it. In a wider test,
   2 of 172 single taps put a box on somebody more than 5 minutes away.
@@ -453,14 +453,14 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **The ball is often missed.** YOLO looks at a 960 px copy of each frame, where a ball across the court
   is only a few pixels wide. So "ball nearby" mostly lights up for close-up moments; finding plays leans on
   your speed and the crowd's noise.
-
 - **Verification compares a clip with the film somebody uploaded.** It can't know whether that film itself was
   edited before the upload. A film from the school's official stream or Hudl is the strongest start, and
   anyone who has that film can compare its SHA-256 with the one on the verify page.
 - **The name is only what somebody typed.** ClipIt proves which film the clips come from, not who the player is.
   Anybody can put any name on their own reel, and it will be signed. What gets caught is a name that was changed later.
 - **ClipIt runs on one computer for now.** The link on a badge starts with `localhost`, so it only opens there. To
-  share reels, ClipIt has to run on a server, with that server's address in `CLIPIT_PUBLIC_URL`.
+  share reels, it has to run on a server, with that address in `CLIPIT_PUBLIC_URL`. It isn't ready for a public server
+  yet: there are no accounts, and somebody could fill its memory or disk with many big requests at once.
 - **The sound isn't checked**, only the picture.
 - **Very short or very small changes can pass:** a flash of 0.15 seconds or less, or a second or so of a clip
   swapped for nearly the same moment of the same film (with a camera that doesn't move, we could swap 1 second
