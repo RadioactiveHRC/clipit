@@ -228,6 +228,8 @@ def test_player_info_is_saved_and_tidied(client, tracked):
         ).json()["name"]
         == "Иван Петров"
     )  # not only English letters: whatever the title card can draw
+    for typed in ("Jordan\tRivera", "Jordan\nRivera"):  # pasted from a spreadsheet: still two words
+        assert client.put(url, json={**PLAYER, "name": typed}).json()["name"] == "Jordan Rivera"
     for name in ("Nguyễn Văn Ánh", "Γιάννης Παπαδόπουλος", "Łukasz Żółć"):
         assert client.put(url, json={**PLAYER, "name": name}).json()["name"] == name
 

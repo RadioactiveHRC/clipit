@@ -25,14 +25,17 @@ class PlayerError(ValueError):
 
 def clean_text(value: object, field: str) -> str:
     """Drop invisible control characters, turn a phone's curly apostrophe into a plain one, join
-    accents to their letters (NFC), squeeze repeated spaces and trim the ends."""
+    accents to their letters (NFC), squeeze repeated spaces and trim the ends.
+
+    Tabs and line breaks count as spaces: text pasted from a spreadsheet has them between two words."""
     if value is None:
         return ""
     if not isinstance(value, str):
         raise PlayerError(f"{field} must be text.")
-    # Cc = control characters (like a tab or a "bell"), Cf = invisible formatting characters
+    # Cc = control characters (like a "bell"), Cf = invisible formatting characters
     # (like right-to-left overrides, which can make text display backwards).
-    text = "".join(ch for ch in value if unicodedata.category(ch) not in ("Cc", "Cf"))
+    text = re.sub(r"[\t\n\v\f\r]", " ", value)
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
     text = unicodedata.normalize("NFC", text.replace("\u2018", "'").replace("\u2019", "'"))
     return " ".join(text.split())
 

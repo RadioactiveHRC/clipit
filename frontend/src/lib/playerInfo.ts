@@ -30,9 +30,11 @@ const CANT_DRAW = "We can't draw some of these letters on the title card yet. Pl
  * Tidy typed text the same way the server does: drop invisible control and formatting characters
  * (a right-to-left override can make text show backwards), turn a phone's curly apostrophe (’)
  * into a plain one, join accents to their letters (NFC), squeeze repeated spaces, trim the ends.
+ * Tabs and line breaks count as spaces: text pasted from a spreadsheet has them between two words.
  */
 export function cleanText(text: string): string {
   return text
+    .replace(/[\t\n\v\f\r]/g, " ")
     .replace(/[\p{Cc}\p{Cf}]/gu, "")
     .replace(/[\u2018\u2019]/g, "'")
     .normalize("NFC")
