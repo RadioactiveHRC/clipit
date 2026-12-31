@@ -106,8 +106,11 @@ def video_folder(video_id: str) -> str:
 
 
 def clean_filename(raw: str) -> str:
-    """Keep only the file's own name (some browsers send a full path) and cap its length."""
-    return raw.replace("\\", "/").rsplit("/", 1)[-1].strip()[:200]
+    """Keep only the file's own name (some browsers send a full path) and cap its length.
+
+    A name that is too long loses its start, because the end says what kind of file it is (.mp4).
+    """
+    return raw.replace("\\", "/").rsplit("/", 1)[-1].strip()[-200:]
 
 
 def extension_of(filename: str) -> str:
@@ -121,6 +124,14 @@ def snap_time(t: float, duration: float) -> float:
     if snapped > latest:  # rounding up can step past the end, so step back down instead
         snapped = math.floor(latest * 10) / 10
     return snapped
+
+
+def cut_off_message(stopped_at: float, duration: float) -> str:
+    stop, length = (f"{int(t) // 60}:{int(t) % 60:02d}" for t in (stopped_at, duration))
+    return (
+        f"This film stops at {stop}, but it should be {length} long. "
+        "The file looks cut off. Please download or copy it again."
+    )
 
 
 def too_large_message() -> str:
@@ -274,6 +285,9 @@ async def upload_video(request: Request) -> dict:
             info = await run_in_threadpool(media.probe_video, store.local_path(source_key(meta)))
         except ValueError as exc:
             raise HTTPException(400, f"We couldn't read that file as a video. {exc}") from exc
+        stopped_at = await run_in_threadpool(media.stops_early, store.local_path(source_key(meta)))
+        if stopped_at is not None:
+            raise HTTPException(400, cut_off_message(stopped_at, info["duration"]))
     except BaseException:
         store.delete(video_folder(video_id))  # never leave half an upload behind
         raise

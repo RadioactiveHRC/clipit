@@ -231,6 +231,24 @@ def test_upload_missing_file_field_is_400(client, store):
     assert stored_videos(store) == []
 
 
+def test_upload_with_a_very_long_name_is_still_an_mp4(client, post_video, sample_video):
+    response = post_video(sample_video, name="g" * 210 + ".mp4")
+    assert response.status_code == 201, response.text
+    assert response.json()["filename"].endswith("ggg.mp4") and len(response.json()["filename"]) == 200
+
+
+def test_upload_of_a_film_that_was_cut_off_says_where_it_stops(client, store, post_video, tmp_path):
+    # Like a download that stopped halfway: the start plays, and the file still claims its full length.
+    whole = make_test_video(tmp_path / "whole.mp4", seconds=30, use_ffmpeg=True).read_bytes()
+    cut = tmp_path / "cut.mp4"
+    cut.write_bytes(whole[: len(whole) // 2])
+
+    response = post_video(cut)
+    assert response.status_code == 400
+    assert re.search(r"stops at 0:1\d, but it should be 0:30 long", response.json()["detail"])
+    assert stored_videos(store) == []
+
+
 def test_upload_garbage_named_mp4_is_400_and_deleted(client, store, post_video, tmp_path):
     junk = tmp_path / "junk.mp4"
     junk.write_bytes(os.urandom(50_000))

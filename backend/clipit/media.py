@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+NEAR_THE_END = 0.95  # where we look to see whether a film is all there
 ROUNDING_SECONDS = 0.0001  # times are saved with 4 decimals, so `t` can be a hair before the frame it means
 
 
@@ -28,7 +29,7 @@ def probe_video(path: Path | str) -> dict:
     cap = cv2.VideoCapture(str(path))
     try:
         if not cap.isOpened():
-            raise ValueError("OpenCV could not open the file as a video.")
+            raise ValueError("It may be damaged, incomplete, or not a video.")
         fps = float(cap.get(cv2.CAP_PROP_FPS))
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         ok, frame = cap.read()
@@ -48,6 +49,28 @@ def probe_video(path: Path | str) -> dict:
         "height": int(height),
         "frame_count": frame_count,
     }
+
+
+def stops_early(path: Path | str) -> float | None:
+    """The second where a film that was cut off stops, or None if its end is there.
+
+    After a download that stopped halfway, the start of the file still claims the full length. We jump close
+    to the end: a whole film goes on from there, but in a cut one we land on the last picture there is.
+    """
+    cap = cv2.VideoCapture(str(path))
+    try:
+        frame_count, fps = cap.get(cv2.CAP_PROP_FRAME_COUNT), cap.get(cv2.CAP_PROP_FPS)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(frame_count * NEAR_THE_END))
+        landed = last = None
+        while cap.grab():
+            last = frame_time(cap)
+            landed = last if landed is None else landed
+            if last > landed + 1:
+                return None  # it goes on for another second
+    finally:
+        cap.release()
+    # No picture at all means we can't tell. And close to the real end, no film goes on for a second.
+    return last if last is not None and frame_count / fps - last > 1 else None
 
 
 def frame_index_at(t: float, fps: float) -> int:

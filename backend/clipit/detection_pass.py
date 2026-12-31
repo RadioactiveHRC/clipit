@@ -78,7 +78,7 @@ def run_detection_pass(
     cap = cv2.VideoCapture(str(video_path))
     try:
         if not cap.isOpened():
-            raise FriendlyError("OpenCV could not open the video.")
+            raise FriendlyError("We couldn't open this film. The file may be damaged.")
         fps = float(cap.get(cv2.CAP_PROP_FPS))
         if fps <= 0:
             raise FriendlyError("The video does not say how many frames per second it has.")

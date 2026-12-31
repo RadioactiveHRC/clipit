@@ -87,7 +87,7 @@ def render_debug_video(
     out_w, out_h = output_size(width, height)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        raise FriendlyError("OpenCV could not open the video.")
+        raise FriendlyError("We couldn't open this film. The file may be damaged.")
     # ffmpeg wants the exact rate as a fraction: 29.97 fps is really 30000/1001, so every 3rd frame
     # of it is 10000/1001 fps.
     rate = Fraction(cap.get(cv2.CAP_PROP_FPS)).limit_denominator(1001) / step
