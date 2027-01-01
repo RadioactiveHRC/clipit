@@ -8,15 +8,16 @@ For each finished reel we write three kinds of files next to reel.mp4:
 The manifest says: this reel (its SHA-256) was cut from this game film (its SHA-256), for this athlete,
 and clip n is these seconds of the film. It stores a perceptual hash (fingerprint.py) of EVERY frame of
 every clip ("reel" -> "frame_phashes"; "clips" -> "frames" repeats one every half second, with its time
-in the film and in the reel), plus a fingerprint of the title card with the athlete's name
-(title_card.py). So a copy of the reel can later be checked frame by frame, even after a website
-re-encodes it (reel_check.py).
+in the film and in the reel), a tiny picture of every tenth of a second, which shows where the players are
+(moments.py), and a fingerprint of the title card with the athlete's name (title_card.py). So a copy of the
+reel can later be checked frame by frame, even after a website re-encodes it (reel_check.py).
 
 The frame hashes are read from source-<n>.mp4, which reel_render cuts from the film exactly like the
 reel's clip (same seek, same frame picking), so its frame k IS the reel's frame k of that clip, even
 for a phone film whose frame rate wobbles.
 
-Privacy: only the clips' own stretches of film are ever made public, never the whole game.
+Privacy: only the clips' own stretches of film are ever made public, never the whole game. The tiny pictures
+are public too, and not blurred. They have 16 x 16 squares for the whole field, so a face is less than one.
 """
 
 from __future__ import annotations
@@ -30,10 +31,12 @@ from fractions import Fraction
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from . import reel_render
-from .fingerprint import HASH_EVERY_SECONDS, MATCH_THRESHOLD, Mask, frame_phash, phash_hex
+from .fingerprint import HASH_EVERY_SECONDS, MATCH_THRESHOLD, Mask, phash_hex, shrink, small_phash
 from .hashing import sha256_file
+from .moments import PICTURE_SIZE, frames_apart, pictures_text, tiny_picture
 from .reel_render import ClipPlan
 from .reels_api import REEL_ID, reel_key
 from .scratch import scratch_dir
@@ -135,10 +138,12 @@ def clip_points(plan: dict, reel_start: float, rate: Fraction) -> list[tuple[int
 # --- Reading the film ---
 
 
-def hash_every_frame(path: Path, mask: Mask) -> list[int]:
-    """The phash of every frame of a video, in order (badge corner masked)."""
+def read_clip(path: Path, mask: Mask, apart: int) -> tuple[list[int], list[np.ndarray]]:
+    """(the phash of every frame of a video, in order, with the badge corner masked; a tiny picture of every
+    `apart`-th frame, see moments.py)."""
     cap = cv2.VideoCapture(str(path))
     hashes: list[int] = []
+    pictures: list[np.ndarray] = []
     try:
         if not cap.isOpened():
             raise ValueError("Could not open a cut clip.")
@@ -146,10 +151,13 @@ def hash_every_frame(path: Path, mask: Mask) -> list[int]:
             ok, frame = cap.read()
             if not ok or frame is None:
                 break
-            hashes.append(frame_phash(frame, mask))
+            small = shrink(frame)
+            if len(hashes) % apart == 0:
+                pictures.append(tiny_picture(small))
+            hashes.append(small_phash(small, mask))
     finally:
         cap.release()
-    return hashes
+    return hashes, pictures
 
 
 def _film_path(store: Storage, reel: dict) -> tuple[dict, Path]:
@@ -189,12 +197,13 @@ def build_manifest(store: Storage, reel: dict) -> dict:
         raise NotSignable("The game film changed since this reel was made.")
     rate = Fraction(reel["rate"])
     badge = badge_fractions(reel)
-    every_frame = []
+    every_frame, pictures, apart = [], [], frames_apart(rate)
     for plan, segment in zip(reel["plan"], _segments(store, reel), strict=True):
-        hashes = hash_every_frame(segment, mask_of(badge))
+        hashes, tiny = read_clip(segment, mask_of(badge), apart)
         if len(hashes) != plan["out_frames"]:
             raise ValueError("A clip's stretch of film has the wrong number of frames.")
         every_frame.append(hashes)
+        pictures.append(pictures_text(tiny))
     clips = [
         {
             "index": clip["index"],
@@ -238,6 +247,9 @@ def build_manifest(store: Storage, reel: dict) -> dict:
             # frame_phashes[n][k] is frame k of clip n, shown k / fps seconds after its reel_start.
             "title_card": title_fingerprint(reel_file, reel["title_card_seconds"], mask_of(badge)),
             "frame_phashes": [[phash_hex(value) for value in hashes] for hashes in every_frame],
+            # Tiny pictures that show where everybody is (moments.py): pictures[n] has frame 0, every_frames,
+            # 2 * every_frames... of clip n, size x size bytes each, as base64.
+            "moments": {"size": PICTURE_SIZE, "every_frames": apart, "pictures": pictures},
         },
         "hashing": {
             "algorithm": "phash-64",

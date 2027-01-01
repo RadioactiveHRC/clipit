@@ -45,6 +45,9 @@ export type Manifest = {
     fps: number;
     title_card: { phash: string; picture: string }; // the card with the athlete's name (picture: base64)
     frame_phashes: string[][]; // frame_phashes[n][k] = frame k of clip n, 16 hex characters each
+    // A tiny gray picture of every `every_frames`-th frame: pictures[n] = all of clip n's, size x size bytes each,
+    // as base64. Reels made before January 2027 don't have them.
+    moments?: { size: number; every_frames: number; pictures: string[] };
   };
   hashing: { algorithm: string; every_seconds: number; masked: string; match_threshold: number };
   clips: ManifestClip[];

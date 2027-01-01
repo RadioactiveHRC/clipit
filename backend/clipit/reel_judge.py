@@ -3,7 +3,8 @@
 The clock here ticks once per frame of the signed reel; one tick is a "step". For every step we know
 which page of the signed reel the copy shows, or that it shows something else. A step is "wrong" if
 - its picture isn't in the signed reel at all, or
-- the picture is more than MATCH_THRESHOLD bits away from the page it should be.
+- the picture is more than MATCH_THRESHOLD bits away from the page it should be, or
+- it shows the same place, but at another moment: the players are somewhere else (moments.py).
 EVERY frame of the copy is compared, not only the one on screen at a step, so nothing can hide between
 two steps of a 60 frames a second copy.
 

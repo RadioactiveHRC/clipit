@@ -124,9 +124,9 @@ def test_every_frame_of_a_clip_is_hashed_in_order(tmp_path):
         every.append(image)
     cap.release()
     mask = (0.8, 0.9, 0.15, 0.08)
-    assert manifest.hash_every_frame(clip, mask) == [fp.frame_phash(image, mask) for image in every]
+    assert manifest.read_clip(clip, mask, 1)[0] == [fp.frame_phash(image, mask) for image in every]
     with pytest.raises(ValueError):
-        manifest.hash_every_frame(tmp_path / "missing.mp4", mask)
+        manifest.read_clip(tmp_path / "missing.mp4", mask, 1)
 
 
 # --- manifest.py: when a manifest is built ---

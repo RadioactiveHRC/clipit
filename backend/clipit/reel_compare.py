@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .fingerprint import MATCH_THRESHOLD
+from .moments import another_moment, visible_squares
 from .reel_walk import NOT_IN_REEL, best_walk, on_screen
 from .signed_reel import SignedReel
 from .title_card import CHANGED, UNCLEAR, compare_cards
@@ -27,7 +28,7 @@ class Comparison:
     """The copy next to the signed reel. One value per step in every array."""
 
     page: np.ndarray  # which page of the signed reel is shown (or NOT_IN_REEL)
-    different: np.ndarray  # shows a page, but looks different from it
+    different: np.ndarray  # shows a page, but looks different from it or is another moment (moments.py)
     nothing: np.ndarray  # blank (black, usually): shows nothing, so there is nothing to be fake
     card: np.ndarray  # shows a title card
     changed_card: np.ndarray  # shows a title card that says something else
@@ -113,6 +114,21 @@ def read_cards(
     return card, changed, unclear
 
 
+def moments_wrong(
+    upload: Upload, signed: SignedReel, clip_starts: list[int], frame: np.ndarray, page: np.ndarray
+) -> np.ndarray:
+    """For each (frame of the copy, page it should be): is it another moment of that clip? (moments.py)"""
+    wrong = np.zeros(len(page), dtype=bool)
+    for clip, first in zip(signed.clips, clip_starts, strict=True):
+        if clip.pictures is None or upload.tiny is None:  # a reel signed before there were tiny pictures
+            continue
+        shown = np.flatnonzero((page >= first) & (page < first + len(clip.hashes)))
+        seen = visible_squares(upload.tiny[frame[shown]], signed.mask)
+        film = visible_squares(clip.pictures, signed.mask)
+        wrong[shown] = another_moment(seen, page[shown] - first, film, signed.apart, signed.fps, upload.gap)
+    return wrong
+
+
 def walk(
     upload: Upload, signed: SignedReel, clip_starts: list[int], pages: np.ndarray, screen: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -160,9 +176,14 @@ def look(
     bits = bits_off(hashes[screen], page, pages, slack)
     np.maximum.at(bits, step_of, bits_off(hashes, page[step_of], pages, slack))
     different = (page != NOT_IN_REEL) & (bits > MATCH_THRESHOLD)
-    matching = bits[(page != NOT_IN_REEL) & ~different]
+    matching = bits[(page >= clip_starts[0]) & ~different]  # (only clips: a title card is easy to match)
 
+    # The pictures that do look the same: are they the right moment, too?
     at, frame = np.concatenate([steps, step_of]), np.concatenate([screen, np.arange(len(hashes))])
+    alike = np.flatnonzero(~different[at])
+    wrong = moments_wrong(upload, signed, clip_starts, frame[alike], page[at[alike]])
+    different[at[alike[wrong]]] = True
+
     nothing = steps / fps < upload.times[0] - upload.gap  # before the first picture appears
     last = np.flatnonzero(screen == len(hashes) - 1)
     if last.size and page[last[0]] != NOT_IN_REEL and not different[last[0]]:

@@ -333,7 +333,7 @@ def test_the_signed_record_is_about_the_unblurred_film(client, store, found, blu
     folder = store.local_path(f"reels/{blurred['reel_id']}")
     assert signed["manifest"]["reel"]["sha256"] == sha256_file(folder / "reel.mp4")
     mask = manifest.mask_of(signed["manifest"]["reel"]["badge"])
-    hashes = manifest.hash_every_frame(folder / "source-0.mp4", mask)
+    hashes = manifest.read_clip(folder / "source-0.mp4", mask, 1)[0]
     assert signed["manifest"]["reel"]["frame_phashes"] == [[phash_hex(value) for value in hashes]]
 
 

@@ -43,10 +43,9 @@ MASK_GRAY = 128  # the flat mid-gray painted over the badge
 # So 8 is above nearly every honest frame and far below other footage. But look at the "wrong moment"
 # line: with a fixed camera, SOME frames of another moment pass. One frame alone proves nothing. That is
 # why the checker never asks "does this look like some moment of the reel?". It walks through all the
-# frames in order (reel_walk.py), and what counts is that they stay in step. We tried it: on our test
-# games and on a real game, a whole clip replaced by any other stretch of the same film was caught every
-# time (over 1,900 tries; the only ones that passed were 0.13 s off, which is the same play). But a second
-# or two can pass, and with a still camera and tiny players even a whole clip did (5 of 100; see README).
+# frames in order (reel_walk.py), and what counts is that they stay in step. That still isn't enough with a
+# still camera and small players: one second swapped for another moment of the same film passed up to 97 times
+# out of 100, and even whole clips did. That's why tiny pictures are signed too (moments.py).
 MATCH_THRESHOLD = 8
 
 Mask = tuple[float, float, float, float]  # (x, y, w, h) as fractions of the frame's width and height

@@ -25,6 +25,7 @@ import numpy as np
 from .fingerprint import MATCH_THRESHOLD, WORK_SIZE, Mask, mask_box, shrink, small_phash
 from .hashing import sha256_file
 from .media import file_report
+from .moments import tiny_picture
 from .title_card import seen_picture
 
 MAX_SECONDS = 600.0  # 10 minutes: a highlight reel, not a whole game
@@ -79,6 +80,7 @@ class Upload:
     bars: Bars = NO_BARS  # black bars seen around the picture (not cut off unless asked)
     blank: np.ndarray | None = None  # per frame: is it one flat color (black, usually)?
     held: float = 0.0  # how much longer than `gap` the last picture stays (until the sound ends, say)
+    tiny: np.ndarray | None = None  # per frame: 16 x 16 gray squares (moments.py)
 
     def hashes_for(self, mask: Mask) -> np.ndarray:
         return self.hashes[box_of(mask)]
@@ -209,6 +211,7 @@ def hash_upload(
     rows: dict[Box, list[int]] = {box: [] for box in boxes}
     times: list[float] = []
     blank: list[bool] = []
+    tiny: list[np.ndarray] = []
     pictures: dict[int, np.ndarray] = {}
     kept: list[np.ndarray] = []  # the different ones among them
     watcher = BarWatcher()
@@ -233,6 +236,7 @@ def hash_upload(
             if len(kept) <= MAX_PICTURES:  # (a frame without a picture counts as "can't tell")
                 pictures[len(times)] = kept[-1]
         blank.append(is_blank(frame, small))
+        tiny.append(tiny_picture(small))
         times.append(t)
     if not times:
         raise UnreadableVideo("No frames could be decoded.")
@@ -250,4 +254,5 @@ def hash_upload(
         pictures=pictures,
         bars=watcher.bars(),
         blank=np.array(blank),
+        tiny=np.stack(tiny),
     )

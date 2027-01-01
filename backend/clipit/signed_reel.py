@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .fingerprint import Mask, phash_from_hex
+from .moments import PICTURE_SIZE, pictures_from_text
 from .title_card import picture_from_text
 
 DAMAGED = "This reel's signed record is damaged."
@@ -33,6 +34,7 @@ class Clip:
     first: int  # the reel frame (at the reel's fps) the clip starts on
     hashes: np.ndarray  # every frame's hash (uint64)
     checkpoints: np.ndarray  # which frames are the manifest's half-second points (counted in results)
+    pictures: np.ndarray | None = None  # a tiny picture of every `apart`-th frame (None: an older reel)
 
 
 @dataclass
@@ -45,6 +47,7 @@ class SignedReel:
     title_phash: int | None
     title_picture: np.ndarray | None
     clips: list[Clip]
+    apart: int = 1  # how many frames lie between two tiny pictures (moments.py)
 
 
 def read_manifest(manifest: dict) -> SignedReel:
@@ -62,15 +65,28 @@ def read_manifest(manifest: dict) -> SignedReel:
             into = [round((float(point["reel_t"]) - seconds[2]) * fps) for point in row["frames"]]
             points = np.clip(np.array(into, dtype=np.int64), 0, max(0, len(hashes) - 1))
             clips.append(Clip(int(row["index"]), *seconds, round(seconds[2] * fps), hashes, points))
+        apart = _add_pictures(clips, reel["moments"]) if "moments" in reel else 1
         signed = SignedReel(
             mask, fps, title, phash_from_hex(card["phash"]) if card else None,
-            picture_from_text(card["picture"]) if card else None, clips,
+            picture_from_text(card["picture"]) if card else None, clips, apart,
         )  # fmt: skip
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
         raise BadManifest(DAMAGED) from exc
     if not clips or not math.isfinite(fps) or fps <= 0 or not all(_whole(clip, fps) for clip in clips):
         raise BadManifest(DAMAGED)
     return signed
+
+
+def _add_pictures(clips: list[Clip], moments: dict) -> int:
+    """Give every clip its tiny pictures. Returns how many frames lie between two of them."""
+    apart = moments["every_frames"]
+    if moments["size"] != PICTURE_SIZE or not isinstance(apart, int) or apart < 1:
+        raise ValueError("Pictures are 16 x 16, and a whole number of frames apart.")
+    for clip, text in zip(clips, moments["pictures"], strict=True):
+        clip.pictures = pictures_from_text(text)
+        if len(clip.pictures) != math.ceil(len(clip.hashes) / apart):
+            raise ValueError("A clip has too many or too few pictures.")
+    return apart
 
 
 def _whole(clip: Clip, fps: float) -> bool:

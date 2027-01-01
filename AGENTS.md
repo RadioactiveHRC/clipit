@@ -48,7 +48,7 @@ The backend (`backend/clipit/`) is a pipeline. Each step saves its result, so th
 | Cut the reel | `overlays.py`, `reel_render.py`, `reels_api.py` | `reels/<id>/reel.mp4`, `reel.json` |
 | Blur the others, if asked | `blur_plan.py`, `blur_render.py`, `reel_files.py` | `track.json`, `blurred-reel.mp4`, `blurred-source-<n>.mp4`, `blurred-thumb.jpg` |
 | Sign it | `fingerprint.py`, `title_card.py`, `manifest.py`, `signing.py` | `manifest.json`, `manifest.sig`, `source-<n>.mp4` |
-| Check a copy | `upload_frames.py`, `reel_check.py`, `reel_walk.py`, `reel_judge.py`, `verify_api.py` | nothing: the upload is deleted |
+| Check a copy | `upload_frames.py`, `reel_check.py`, `reel_walk.py`, `reel_compare.py`, `moments.py`, `reel_judge.py`, `verify_api.py` | nothing: the upload is deleted |
 
 The demo (`demo/` and `demo_api.py`) draws a made-up game and calls the same functions as the website. It saves
 `demo/demo.json` last, so a half-built demo never shows up.
@@ -85,8 +85,8 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 - Comments are short and say **why**. The code already says what.
 - Keep files under 400 lines (500 is the hard limit). Split by job, not by size.
 - Math and decisions are pure functions with no files, video or network (`tracking.py`, `plays.py`,
-  `reel_walk.py`, `reel_judge.py`). Thin `*_api.py` files do the reading, writing and HTTP. That is what makes
-  them testable.
+  `reel_walk.py`, `moments.py`, `reel_judge.py`). Thin `*_api.py` files do the reading, writing and HTTP. That is
+  what makes them testable.
 - Check input where it enters (the endpoint), then trust it inside.
 - Python: type hints, lines up to 110 characters, ruff clean. TypeScript: no `any`, eslint clean.
 - Change only what the task needs, and match the file you're in.
@@ -132,6 +132,8 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
 
 - Never ask "does this frame look like **some** moment of the game?". A fixed camera makes moments a second apart
   look almost the same. Only ask "does it look like the moment the signed manifest says it is?".
+- **A frame has to pass two tests:** the phash (is it this place?) and the tiny pictures in `moments.py` (is it this
+  moment?). Reels signed before January 2027 have no tiny pictures. They keep the old check and are never signed again.
 - Every frame of the copy is compared, and all glitches share **one** allowance (`reel_judge.py`). Two
   allowances that each look harmless can be added up by somebody who wants to hide something.
 - The numbers (how many bits may differ, how many frames may fail) were **measured** on honest copies and on

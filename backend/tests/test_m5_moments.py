@@ -1,0 +1,215 @@
+"""Milestone 5 (builder's tests): a second swapped for another second of the SAME film (moments.py).
+
+The film here is the hardest kind: the camera never moves and the players are small. Every frame has nearly
+the same phash, so only WHERE the players are tells one moment from another.
+"""
+
+import math
+from copy import deepcopy
+from fractions import Fraction
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from clipit import moments, reel_check, signed_reel, storage
+from tests import m5_spec_helpers as m5
+
+FPS, TITLE = 10, 30  # the reel: a title card (30 frames), then two clips of 6 s (60 frames each)
+PLAYS = {"p1": (2.0, 8.0), "p2": (12.0, 18.0)}
+COLORS = [(40, 40, 220), (220, 90, 30), (240, 240, 240), (30, 30, 30)]
+
+
+def film_frames() -> list[np.ndarray]:
+    """30 s of eight players, 12 x 30 pixels each, who all run up and down the field at their own pace."""
+    field, frames = m5.noise_field(seed=4, width=640, height=360), []
+    for k in range(30 * FPS):
+        frame, t = field.copy(), k / FPS
+        for n in range(8):
+            x = 300 + 270 * math.sin(0.25 * t * (1 + 0.23 * n) + 1.7 * n)
+            y = 160 + 110 * math.sin(0.2 * t * (1 + 0.31 * n) + 2.9 * n)
+            cv2.rectangle(frame, (int(x), int(y)), (int(x) + 12, int(y) + 30), COLORS[n % 4], -1)
+        frames.append(frame)
+    return frames
+
+
+@pytest.fixture(scope="module")
+def still(tmp_path_factory) -> SimpleNamespace:
+    """A signed reel cut from the still-camera film, with the frames of both."""
+    folder = tmp_path_factory.mktemp("m5-moments")
+    film = m5.write_frames(folder / "film.mp4", film_frames(), FPS)
+    store = storage.LocalStorage(folder / "storage")
+    with m5.client_for(store) as client:
+        video_id = m5.upload(client, film)
+        m5.write_plays(store, video_id, PLAYS)
+        reel_id = m5.make_reel(client, store, video_id, ["p1", "p2"])["reel_id"]
+        manifest = client.get(f"/api/verify/{reel_id}").json()["manifest"]
+        path = folder / "reel.mp4"
+        path.write_bytes(client.get(f"/api/reels/{reel_id}/reel.mp4").content)
+    return SimpleNamespace(
+        manifest=manifest, path=path, reel=m5.read_frames(path), film=m5.read_frames(film)
+    )  # fmt: skip
+
+
+def check_frames(still, frames, tmp_path, *extra) -> dict:
+    return reel_check.check_video(m5.write_frames(tmp_path / "copy.mp4", frames, FPS, *extra), still.manifest)
+
+
+# --- Swaps that used to pass ---
+
+
+@pytest.mark.parametrize("film_frame", [45, 65, 250], ids=["1 s earlier", "1 s later", "far away"])
+def test_one_second_swapped_for_another_moment_of_the_film_is_caught(still, tmp_path, film_frame):
+    """Clip 1 is film frames 20-79. Its frames 35-44 (film 55-64, reel 6.5-7.5 s) get another second."""
+    frames = list(still.reel)
+    frames[TITLE + 35 : TITLE + 45] = still.film[film_frame : film_frame + 10]
+    result = check_frames(still, frames, tmp_path)
+    assert result["verdict"] == "altered"
+    assert [clip["status"] for clip in result["clips"]] == ["altered", "match"]
+    assert all(6.4 <= time <= 7.5 for time in result["clips"][0]["altered_at"])
+
+
+def test_a_whole_clip_swapped_for_another_stretch_of_the_film_is_caught(still, tmp_path):
+    frames = [*still.reel[:TITLE], *still.film[230:290], *still.reel[TITLE + 60 :]]
+    assert check_frames(still, frames, tmp_path)["verdict"] == "altered"
+
+
+def test_an_edit_of_a_trimmed_copy_is_caught(still, tmp_path):
+    """Only clip 2, without the card, and its third second comes from somewhere else in the film."""
+    frames = still.reel[TITLE + 60 :]
+    frames[20:30] = still.film[60:70]
+    assert check_frames(still, frames, tmp_path)["verdict"] in ("altered", "not_found")
+
+
+def test_a_reel_signed_before_there_were_tiny_pictures_is_checked_the_old_way(still, tmp_path):
+    """Its record never changes, so the checker can only compare what was signed back then."""
+    old = deepcopy(still.manifest)
+    del old["reel"]["moments"]
+    assert reel_check.check_video(still.path, old)["verdict"] == "verified"
+    frames = [*still.reel[:TITLE], *still.film[230:290], *still.reel[TITLE + 60 :]]
+    copied = m5.write_frames(tmp_path / "copy.mp4", frames, FPS)
+    assert reel_check.check_video(copied, old)["verdict"] == "verified"  # (an honest limit, see the README)
+
+
+# --- Honest copies still pass ---
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        ("-vf", "scale=320:180", "-crf", "33"),
+        ("-vf", "fps=5"),
+        ("-vf", "fps=60"),
+        ("-vf", "eq=gamma=1.3:contrast=1.15"),
+    ],
+    ids=["small and blocky", "5 fps", "60 fps", "brighter"],
+)
+def test_honest_copies_still_match(still, tmp_path, how):
+    copied = m5.transform(still.path, tmp_path / "copy.mp4", *how)
+    result = reel_check.check_video(copied, still.manifest)
+    assert result["verdict"] == "verified" and result["unexplained"] == []
+
+
+def test_a_trimmed_copy_is_cut_short_not_altered(still, tmp_path):
+    """Starts 1.3 s into the first clip: the rest of it is still the right moment."""
+    result = check_frames(still, still.reel[TITLE + 13 :], tmp_path)
+    assert result["verdict"] == "partial"
+    assert [clip["status"] for clip in result["clips"]] == ["trimmed", "match"]
+
+
+def test_a_small_logo_changes_every_frame_the_same_way(still, tmp_path):
+    logo = "drawbox=x=20:y=330:w=30:h=16:color=white:t=fill"
+    copied = m5.transform(still.path, tmp_path / "copy.mp4", "-vf", logo)
+    result = reel_check.check_video(copied, still.manifest)
+    # (A logo on the title card is another question: test_m5_title_card.py.)
+    assert [clip["status"] for clip in result["clips"]] == ["match", "match"]
+
+
+@pytest.mark.parametrize("card", [True, False], ids=["with the card", "without the card"])
+def test_one_clip_alone_is_not_mixed_up_with_the_other(still, tmp_path, card):
+    """Both clips have the same field behind the players. Only the tiny pictures know which clip this is."""
+    frames = [*still.reel[: TITLE if card else 0], *still.reel[TITLE + 60 :]]
+    result = check_frames(still, frames, tmp_path)
+    assert result["verdict"] == "partial"
+    assert [clip["status"] for clip in result["clips"]] == ["missing", "match"]
+
+
+def test_clips_in_another_order_are_each_still_real(still, tmp_path):
+    frames = [*still.reel[:TITLE], *still.reel[TITLE + 60 :], *still.reel[TITLE : TITLE + 60]]
+    result = check_frames(still, frames, tmp_path)
+    assert result["verdict"] == "verified"
+    assert [clip["found_start"] for clip in result["clips"]] == pytest.approx([9.0, 3.0], abs=0.15)
+
+
+def test_a_copy_too_bad_to_tell_is_never_called_altered(still, tmp_path):
+    copied = m5.transform(still.path, tmp_path / "copy.mp4", "-vf", "scale=128:72", "-crf", "48")
+    assert reel_check.check_video(copied, still.manifest)["verdict"] in ("verified", "partial", "unclear")
+
+
+# --- The signed pictures ---
+
+
+def test_the_record_has_a_picture_of_every_tenth_of_a_second(still):
+    signed = still.manifest["reel"]["moments"]
+    assert (signed["size"], signed["every_frames"]) == (16, 1)  # (this film has 10 frames a second)
+    for text, (start, _) in zip(signed["pictures"], PLAYS.values(), strict=True):
+        pictures = moments.pictures_from_text(text)
+        assert pictures.shape == (60, 16, 16)
+        for k in (0, 31, 59):
+            film = cv2.cvtColor(still.film[round(start * FPS) + k], cv2.COLOR_BGR2GRAY)
+            film = cv2.resize(film, (16, 16), interpolation=cv2.INTER_AREA)
+            assert np.abs(pictures[k].astype(int) - film).max() <= 3
+
+
+@pytest.mark.parametrize(
+    "rate, apart",
+    [(Fraction(30), 3), (Fraction(30000, 1001), 3), (Fraction(25), 2), (Fraction(24), 2), (Fraction(15), 1),
+     (Fraction(10), 1), (Fraction(5), 1)],
+)  # fmt: skip
+def test_frames_between_two_pictures(rate, apart):
+    assert moments.frames_apart(rate) == apart
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda m: m.pop("pictures"),
+        lambda m: m["pictures"].pop(),  # not every clip has pictures
+        lambda m: m["pictures"].__setitem__(0, m["pictures"][0][:-344]),  # a picture too few
+        lambda m: m["pictures"].__setitem__(1, "not base64!"),
+        lambda m: m["pictures"].__setitem__(1, None),
+        lambda m: m.update(every_frames=0),
+        lambda m: m.update(every_frames=2),  # then there would be twice as many as there should be
+        lambda m: m.update(every_frames="1"),
+        lambda m: m.update(size=8),
+    ],
+)
+def test_damaged_pictures_are_refused(still, damage):
+    manifest = deepcopy(still.manifest)
+    damage(manifest["reel"]["moments"])
+    with pytest.raises(signed_reel.BadManifest):
+        signed_reel.read_manifest(manifest)
+
+
+def test_nothing_is_said_when_nothing_moves():
+    """A still scene with a bit of noise: every moment looks the same, so none is the wrong one."""
+    rng = np.random.default_rng(1)
+    film = np.repeat(rng.integers(0, 256, (1, 256)), 50, axis=0).astype(np.float32)
+    seen = film + rng.normal(0, 3, film.shape).astype(np.float32)
+    assert not moments.another_moment(seen, np.arange(50), film, 1, fps=10, gap=0.1).any()
+
+
+def test_a_swap_in_a_calm_part_is_caught_when_the_camera_turned_before():
+    """While the camera turns, everything moves a lot, so random moments of this clip are very far apart. Next
+    to that, the calm part's moments hardly differ. But they do, and the rest of the copy fits much better."""
+    rng = np.random.default_rng(2)
+    turning = np.cumsum(rng.normal(0, 12, (30, 256)), axis=0)  # every picture further from the first
+    calm = turning[-1] + np.cumsum(rng.normal(0, 1.5, (30, 256)), axis=0)
+    film = np.concatenate([turning, calm]).astype(np.float32)
+    seen = film + rng.normal(0, 0.5, film.shape).astype(np.float32)
+    frame = np.arange(len(film))
+    assert not moments.another_moment(seen, frame, film, 1, fps=10, gap=0.1).any()
+    seen[40:45] = seen[50:55]
+    wrong = moments.another_moment(seen, frame, film, 1, fps=10, gap=0.1)
+    assert np.flatnonzero(wrong).tolist() == [40, 41, 42, 43, 44]
