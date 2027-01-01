@@ -209,6 +209,7 @@ flowchart LR
   - "✅ Clip 2 matches the full game at 3:41–3:49"
   - "❌ Clip 3: edited or changed at 0:17"
   - "❌ 0:09–0:11 of your file isn't part of the signed reel"
+  - "➖ The clips are in a different order than in the signed reel" (each clip is still real)
   - "⚠️ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt
     doesn't call a video altered when bad quality could be the reason.
 
@@ -240,7 +241,8 @@ weren't used to choose the limits. Only the "as little as 15" is from an earlier
 
 The 0.15 seconds are shared by the whole video. An earlier version gave every clip its own small allowance,
 and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
-of the same film was caught every time (more than 1,500 tries), except when the swap was 0.13 seconds away.
+of the same film was caught every time on our test games and a real one (more than 1,900 tries), except when the
+swap was 0.13 seconds away. A still camera far from the players makes it harder, see "Honest limits".
 
 ### 5. Blur everybody else
 
@@ -432,64 +434,62 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 
 - **Tracking loses you in crowds, and a real game needs a lot of taps.** In basketball it took 8 or 9 taps and 5 skips
   for each minute, so a whole game would take hundreds. Even then about 1 box in 10 was on somebody else (1 in 7 on the
-  changed copies, 1 in 5 when both teams wear similar colors). Fill the gaps around your best moments, not the whole game, and watch each play before you
-  keep it: about 1 suggested play in 10 shows somebody else.
+  changed copies, 1 in 5 when both teams wear similar colors). Fill the gaps around your best moments, not the whole
+  game, and watch each play before you keep it: about 1 suggested play in 10 shows somebody else.
 - **A whole game takes patience.** ClipIt does one job at a time, so a reel waits while a film is being read. If the
   server stops in the middle of a film, it has to start that film again, which can cost half an hour.
-- **We tested on four real films**, in three sports, and marked 1 or 2 minutes of each. Both basketball games are from the
-  same school, and the shaky and painted films are made from two of the four. That's no proof for every camera, sport
-  and gym.
-- Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to
-  your teammate, one tap makes it right from that moment on, and back to where it jumped if that was in the last
-  5 seconds.
-- A player who leaves the picture usually needs a tap when they come back, unless nobody
-  else wears their colors. Then ClipIt finds them by jersey, which big lighting changes (sun to shade) can delay.
+- **We tested on four real films**, in three sports, and marked 1 or 2 minutes of each. Both basketball games are from
+  the same school, and the shaky and painted films are made from two of the four. That's no proof for every camera,
+  sport and gym.
+- Two players in the **same jersey** who cross paths look identical to a color fingerprint. If the box jumps to your
+  teammate, one tap makes it right from that moment on, and back to where it jumped if that was in the last 5 seconds.
+- A player who leaves the picture usually needs a tap when they come back, unless nobody else wears their colors. Then
+  ClipIt finds them by jersey, which big lighting changes (sun to shade) can delay.
 - Tracking samples about 10 frames per second, so very fast moments between samples are smoothed over.
-- **Play detection is a smart guess, not a judge of skill.** It finds moments where you moved fast, the
-  ball was near you, or the crowd reacted. A great defensive read while standing still won't score high,
-  which is why you choose and trim the clips yourself.
-- If the box sat on a teammate for a few seconds, those seconds count as *their* speed. Fix the track
-  before finding plays.
-- **The ball is often missed.** YOLO looks at a 960 px copy of each frame, where a ball across the court
-  is only a few pixels wide. So "ball nearby" mostly lights up for close-up moments; finding plays leans on
-  your speed and the crowd's noise.
-- **Verification compares a clip with the film somebody uploaded.** It can't know whether that film itself was
-  edited before the upload. A film from the school's official stream or Hudl is the strongest start, and
-  anyone who has that film can compare its SHA-256 with the one on the verify page.
-- **The name is only what somebody typed.** ClipIt proves which film the clips come from, not who the player is.
-  Anybody can put any name on their own reel, and it will be signed. What gets caught is a name that was changed later.
-- **ClipIt runs on one computer for now.** The link on a badge starts with `localhost`, so it only opens there. To
-  share reels, it has to run on a server, with that address in `CLIPIT_PUBLIC_URL`. It isn't ready for a public server
-  yet: there are no accounts, and somebody could fill its memory or disk with many big requests at once.
-- **The sound isn't checked**, only the picture.
-- **Very short or very small changes can pass:** a flash of 0.15 seconds or less, or a second or so of a clip
-  swapped for nearly the same moment of the same film (with a camera that doesn't move, we could swap 1 second
-  for footage 1 second away in about 6 of 10 tries, and for footage 5 seconds away in none).
-- **Another number, or one other letter in a long name, can be too small to see** on the title card at the size
-  ClipIt compares. (In our test, about half of the changed numbers still counted as a match.) That's why the signed
-  name, number, position and class are shown next to every result: compare them with the card.
-- **The web address on the title card isn't compared**, because it is another one on every reel. Open the checker
-  yourself instead of trusting an address in a video.
-- **Reels signed before December 27, 2026 have an older title card.** If somebody puts another card on one of
-  those, ClipIt more often says "check the title card yourself" instead of "changed". Making the reel again fixes it.
-- **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a
-  logo or colored bars added. ClipIt then usually says "not found" or "we can't tell", and you should ask for the
-  original file. But a logo over the picture can also be called altered (5 of 20 copies in our test). Long fades and slow motion count as edits, because they are.
-- **Something small inside the picture can be changed without the checker noticing**, like the ball or one player. It
-  compares the broad picture, which is also why a blurred copy passes. For a detail that matters, ask for the film.
+- **Play detection is a smart guess, not a judge of skill.** It finds moments where you moved fast, the ball was near
+  you, or the crowd reacted. A great defensive read while standing still won't score high, which is why you choose and
+  trim the clips yourself.
+- If the box sat on a teammate, those seconds count as *their* speed. Fix the track before finding plays.
+- **The ball is often missed.** YOLO looks at a 960 px copy of each frame, where a ball across the court is only a few
+  pixels wide. So "ball nearby" mostly lights up close to the camera, and finding plays leans on your speed and the
+  crowd.
+- **Verification compares a clip with the film somebody uploaded.** It can't know whether that film itself was edited
+  before the upload. A film from the school's official stream or Hudl is the strongest start, and anyone who has that
+  film can compare its SHA-256 with the one on the verify page.
+- **The name is only what somebody typed.** ClipIt proves which film the clips come from, not who the player is. Anybody
+  can put any name on their own reel, and it will be signed. What gets caught is a name that was changed later.
+- **ClipIt runs on one computer for now.** The link on a badge starts with `localhost`, so it only opens there. To share
+  reels, it has to run on a server, with that address in `CLIPIT_PUBLIC_URL`. It isn't ready for a public server yet:
+  there are no accounts, and somebody could fill its memory or disk with many big requests at once.
+- **A second can be swapped for another moment of the same film**, most easily when the camera is still and the players
+  are small. In 10 minutes of a real game, 1 swapped second passed in 21 of 100 tries when it came from 1 second away,
+  and in 2 of 100 from anywhere in the film. In the hardest film we could draw it was 75 of 100, and even 5 of 100 whole
+  clips. If a play matters, compare your copy with the verify page: the clips there are always the signed ones.
+- **Very short changes can pass:** a flash of up to 0.15 seconds, or a reel sped up a few percent. Sound isn't checked.
+- **Another number, or one other letter in a long name, can be too small to see** on the title card at the size ClipIt
+  compares. (In our test, about half of the changed numbers still counted as a match.) That's why the signed name,
+  number, position and class are shown next to every result: compare them with the card.
+- **The web address on the title card and the badge in the corner of each clip aren't compared**, so they could be
+  replaced. Open the checker yourself instead of trusting an address in a video.
+- **Reels signed before December 27, 2026 have an older title card.** If somebody puts another card on one of those,
+  ClipIt more often says "check the title card yourself" instead of "changed". Making the reel again fixes it.
+- **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a logo or
+  colored bars added. ClipIt then usually says "not found" or "we can't tell", and you should ask for the original file.
+  But a logo over the picture can also be called altered (5 of 20 copies in our test). Long fades and slow motion count
+  as edits, because they are.
+- **Something small inside the picture can be changed without the checker noticing**, like the ball, one player, the
+  colors or a thin caption. It compares the broad picture, so a blurred copy passes too. If a detail matters, ask for
+  the film.
 - **A really tiny copy can be called altered although it's honest.** It happened to 1 of 16 unblurred reels when we
-  shrunk them to a quarter of their size (that one was then 100 pixels wide). Ask for a bigger copy before you
-  believe it.
+  shrunk them to a quarter of their size (that one was then 100 pixels wide). Then ask for a bigger copy.
 - The checker's limits come from test games we built, and held up on four real films. Four isn't many.
-- **The blur hides faces and numbers, not everything.** Someone right next to you can be sharp too. ClipIt softens
-  their head, but only when YOLO sees that you are two people. When you jump with an arm up, the oval grows with
-  you and can show a few faces in the stands. A face that fills half the picture is soft, but you can still see its
-  shape and hair. And people who know a player may recognize them by their clothes, their size or how they move, or
-  hear their name in the sound.
+- **The blur hides faces and numbers, not everything.** Someone right next to you can be sharp too. ClipIt softens their
+  head, but only when YOLO sees that you are two people. When you jump with an arm up, the oval grows with you and can
+  show a few faces in the stands. A face that fills half the picture is soft, but you can still see its shape and hair.
+  And people who know a player may recognize them by their clothes, size or moves, or hear their name in the sound.
 - **The blur trusts the tracker.** If the box sat on a teammate, then the page shows that teammate sharp and you
   blurred. Watch the public page before you share it.
-- The ball is soft too, so the public page isn't good for judging ball skills.
-- Reels made before this feature stay unblurred. Make a new one to get the blur.
+- The ball is soft too, so the public page isn't good for judging ball skills. Older reels stay unblurred until remade.
 - If a teammate uploaded the same game as a *different file* and made an unblurred reel, checking one of your blurred
   clips can lead to theirs.
 
