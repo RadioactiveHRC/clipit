@@ -17,7 +17,8 @@ reel's clip (same seek, same frame picking), so its frame k IS the reel's frame 
 for a phone film whose frame rate wobbles.
 
 Privacy: only the clips' own stretches of film are ever made public, never the whole game. The tiny pictures
-are public too, and not blurred. They have 16 x 16 squares for the whole field, so a face is less than one.
+are public too, and not blurred. They have only 16 x 16 gray squares for the whole picture. In a wide shot a
+face is less than one square. In a close-up a head can be a few: you can see that somebody is there, not who.
 """
 
 from __future__ import annotations

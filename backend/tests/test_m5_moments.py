@@ -15,7 +15,9 @@ import numpy as np
 import pytest
 
 from clipit import moments, reel_check, reel_judge, signed_reel, storage, upload_frames
+from clipit.manifest import read_clip
 from tests import m5_spec_helpers as m5
+from tests.m5_timelines import make_manifest
 
 FPS, TITLE = 10, 30  # the reel: a title card (30 frames), then two clips of 6 s (60 frames each)
 PLAYS = {"p1": (2.0, 8.0), "p2": (12.0, 18.0)}
@@ -95,6 +97,15 @@ def test_a_last_picture_of_another_moment_that_stays_on_screen_is_caught(still, 
 
     assert check_ending(still.reel[-1]) == "verified"  # the right picture may stay: that hides nothing
     assert check_ending(still.film[250]) == "altered"
+
+
+def test_another_moment_between_the_frames_of_a_fast_copy_is_caught(still, tmp_path):
+    """Three times as many frames, and only the middle one of every three is from somewhere else."""
+    frames = [frame for frame in still.reel for _ in range(3)]
+    for k in range(20, 40):
+        frames[3 * (TITLE + k) + 1] = still.film[200 + k]
+    copied = m5.write_frames(tmp_path / "copy.mp4", frames, 3 * FPS)
+    assert reel_check.check_video(copied, still.manifest)["clips"][0]["status"] == "altered"
 
 
 def test_a_reel_signed_before_there_were_tiny_pictures_is_checked_the_old_way(still, tmp_path):
@@ -197,6 +208,7 @@ def test_frames_between_two_pictures(rate, apart):
         lambda m: m.update(every_frames=0),
         lambda m: m.update(every_frames=2),  # then there would be twice as many as there should be
         lambda m: m.update(every_frames="1"),
+        lambda m: m.update(every_frames=10**400, pictures=["", ""]),  # too big to divide by
         lambda m: m.update(size=8),
     ],
 )
@@ -205,6 +217,23 @@ def test_damaged_pictures_are_refused(still, damage):
     damage(manifest["reel"]["moments"])
     with pytest.raises(signed_reel.BadManifest):
         signed_reel.read_manifest(manifest)
+
+
+def test_a_record_with_a_picture_of_every_third_frame_is_read():
+    """Clips of 50 and 40 frames: pictures of frames 0, 3 ... 48 and 0, 3 ... 39."""
+    record, blank = make_manifest(), np.zeros((16, 16), np.uint8)
+    pictures = [moments.pictures_text([blank] * count) for count in (17, 14)]
+    record["reel"]["moments"] = {"size": 16, "every_frames": 3, "pictures": pictures}
+    signed = signed_reel.read_manifest(record)
+    assert signed.apart == 3 and [len(clip.pictures) for clip in signed.clips] == [17, 14]
+
+
+def test_a_30_fps_clip_keeps_a_picture_of_frames_0_3_6(tmp_path):
+    frames = [np.full((90, 160, 3), 20 * k, np.uint8) for k in range(10)]
+    hashes, pictures = read_clip(
+        m5.write_frames(tmp_path / "clip.mp4", frames, 30), (0.8, 0.9, 0.15, 0.08), 3
+    )
+    assert len(hashes) == 10 and [round(picture.mean() / 20) for picture in pictures] == [0, 3, 6, 9]
 
 
 # --- The rule itself, on made-up pictures (one row of 256 squares each) ---

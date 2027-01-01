@@ -80,7 +80,7 @@ def read_manifest(manifest: dict) -> SignedReel:
 def _add_pictures(clips: list[Clip], moments: dict) -> int:
     """Give every clip its tiny pictures. Returns how many frames lie between two of them."""
     apart = moments["every_frames"]
-    if moments["size"] != PICTURE_SIZE or not isinstance(apart, int) or apart < 1:
+    if moments["size"] != PICTURE_SIZE or not isinstance(apart, int) or not 1 <= apart <= 1000:
         raise ValueError("Pictures are 16 x 16, and a whole number of frames apart.")
     for clip, text in zip(clips, moments["pictures"], strict=True):
         clip.pictures = pictures_from_text(text)
