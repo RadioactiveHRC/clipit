@@ -5,11 +5,12 @@ the floor and the walls, and they look the same all game long. So a second swapp
 same film could pass. What does tell two moments apart is where the players are. That's why the signed record
 also has a tiny picture of every clip, 16 x 16 gray squares, every tenth of a second.
 
-An honest copy can be brighter or blurrier, or have a logo on it. But that changes every frame in about the
-same way, so we first subtract the average difference between the copy and the signed clip. What is left is
-what MOVED. Then we ask two things about every frame. Does it look more like another moment of its clip than
-like the moment it should be? Or is it as far off as any random moment of the clip would be, while the rest of
-the copy fits well? If nothing moves, every moment looks the same, and then we don't say anything.
+An honest copy can be brighter or blurrier, or have a logo on it. So we first subtract every picture's own
+brightness (an app may keep adjusting it), and then the average difference between the copy and the signed
+clip, because a logo or blur changes every frame in about the same way. What is left is what MOVED. Then we
+ask two things about every frame. Does it look more like another moment of its clip than like the moment it
+should be? Or is it as far off as any random moment of the clip would be, while the rest of the copy fits
+well? If nothing moves, every moment looks the same, and then we don't say anything.
 
 Only numbers in, numbers out: no files and no video in here.
 """
@@ -81,8 +82,13 @@ def distances(seen: np.ndarray, signed: np.ndarray) -> np.ndarray:
     return np.sqrt(np.maximum(squares, 0) / seen.shape[1])
 
 
+def without_brightness(pictures: np.ndarray) -> np.ndarray:
+    """Every picture minus its own average gray: only its lighter and darker spots are left."""
+    return pictures - pictures.mean(axis=1, keepdims=True)
+
+
 def usual_difference(seen: np.ndarray, frame: np.ndarray, signed: np.ndarray, apart: int) -> np.ndarray:
-    """What is different in EVERY frame of a copy (brightness, a logo, blur): the average difference between
+    """What is different in EVERY frame of a copy (a logo, blur, contrast): the average difference between
     its pictures and the signed ones they should show."""
     nearest = np.clip(np.round(frame / apart).astype(int), 0, len(signed) - 1)
     return (seen - signed[nearest]).mean(axis=0)
@@ -104,6 +110,7 @@ def another_moment(
     """
     if len(seen) == 0:
         return np.zeros(0, dtype=bool)
+    seen, signed = without_brightness(seen), without_brightness(signed)
     seen = seen - usual_difference(seen, frame, signed, apart)
     signed_at = np.arange(len(signed)) * apart / fps
     near = NEAR_SECONDS + gap / 2

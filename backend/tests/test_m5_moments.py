@@ -143,7 +143,7 @@ def test_a_small_logo_changes_every_frame_the_same_way(still, tmp_path):
 
 @pytest.mark.parametrize("card", [True, False], ids=["with the card", "without the card"])
 def test_one_clip_alone_is_not_mixed_up_with_the_other(still, tmp_path, card):
-    """Both clips have the same field behind the players. Only the tiny pictures know which clip this is."""
+    """Both clips have the same field behind the players. Each must still be found as itself."""
     frames = [*still.reel[: TITLE if card else 0], *still.reel[TITLE + 60 :]]
     result = check_frames(still, frames, tmp_path)
     assert result["verdict"] == "partial"
@@ -207,12 +207,63 @@ def test_damaged_pictures_are_refused(still, damage):
         signed_reel.read_manifest(manifest)
 
 
+# --- The rule itself, on made-up pictures (one row of 256 squares each) ---
+
+
+def running(seconds: float = 6, fps: int = 30) -> np.ndarray:
+    """A clip in which everything keeps moving."""
+    rng, t = np.random.default_rng(3), np.arange(round(seconds * fps))[:, None] / fps
+    return (120 + 20 * np.sin(rng.uniform(1, 4, 256) * t + rng.uniform(0, 7, 256))).astype(np.float32)
+
+
+def wrong_frames(seen: np.ndarray, film: np.ndarray) -> list[int]:
+    """Which frames of a 30 fps copy are another moment. Signed: a picture of every third frame."""
+    wrong = moments.another_moment(seen, np.arange(len(seen)), film[::3], 3, fps=30, gap=1 / 30)
+    return np.flatnonzero(wrong).tolist()
+
+
+def test_a_swapped_second_in_a_long_copy_with_a_logo_is_caught(monkeypatch):
+    monkeypatch.setattr(moments, "AT_ONCE", 50)  # a long copy is compared in parts
+    film = (
+        running() + np.linspace(0, 60, 180, dtype=np.float32)[:, None]
+    )  # it gets brighter: the sun comes out
+    seen = film * 0.9  # the copy is darker, and...
+    seen[:, :40] = 255  # ...has a logo over 40 of the 256 squares
+    assert wrong_frames(seen, film) == []
+    seen[90:120] = seen[10:40]
+    assert wrong_frames(seen, film) == list(range(90, 120))
+
+
+def test_a_copy_that_gets_brighter_for_a_second_is_not_another_moment():
+    """An app that keeps adjusting the brightness changes some frames and not others. But nobody moved."""
+    film = running()
+    seen = film.copy()
+    seen[90:120] += 25
+    assert wrong_frames(seen, film) == []
+
+
+def test_brightness_that_goes_up_and_down_hides_nothing():
+    film, wave = running(), 25 * np.sin(np.arange(180) * 2 * np.pi / 45)[:, None]
+    seen = film.copy()
+    seen[90:120] = film[60:90, ::-1]  # the same kind of picture, never in this clip
+    assert wrong_frames(seen + wave.astype(np.float32), film) == list(range(90, 120))
+
+
+def test_a_second_from_outside_the_clip_is_caught_in_a_bad_copy():
+    """No other moment of the clip fits it. But it's as far off as a random one, and the rest fits."""
+    film, rng = running(), np.random.default_rng(4)
+    seen = film + rng.normal(0, 5, film.shape).astype(np.float32)
+    seen[90:120] = running()[60:90, ::-1]  # the same kind of picture, never in this clip
+    assert wrong_frames(seen, film) == list(range(90, 120))
+
+
 def test_nothing_is_said_when_nothing_moves():
-    """A still scene with a bit of noise: every moment looks the same, so none is the wrong one."""
+    """Almost nothing moves here. A few frames look more like an earlier moment, but by far too little."""
     rng = np.random.default_rng(1)
-    film = np.repeat(rng.integers(0, 256, (1, 256)), 50, axis=0).astype(np.float32)
-    seen = film + rng.normal(0, 3, film.shape).astype(np.float32)
-    assert not moments.another_moment(seen, np.arange(50), film, 1, fps=10, gap=0.1).any()
+    film = np.cumsum(rng.normal(0, 0.1, (60, 256)), axis=0).astype(np.float32) + 100
+    seen = film + rng.normal(0, 0.05, film.shape).astype(np.float32)
+    seen[30:34] = film[10:14]
+    assert not moments.another_moment(seen, np.arange(60), film, 1, fps=10, gap=0.1).any()
 
 
 def test_a_swap_in_a_calm_part_is_caught_when_the_camera_turned_before():
