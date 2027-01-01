@@ -82,15 +82,19 @@ def without_stray_pages(page: np.ndarray, clip_starts: list[int], allowed: float
     """The walk may lay a clip a page early or late (reel_walk.step_points). In a copy with the clips in
     another order, that page is the last one of the clip before it in the signed reel, or the first one of the
     clip after. Up to `allowed` such stray pages aren't a piece of that other clip: show the edge of this clip
-    a bit longer instead."""
+    a bit longer instead.
+
+    Only if the other clip is really shown somewhere. If not, somebody cut this clip out of the reel a bit
+    loosely. Then those pages are fine as they are, and moving them would look like a cut."""
     page = page.copy()
     clip_of = np.searchsorted(clip_starts, page, side="right")  # 1: the first clip. 0: none
+    shown = np.bincount(clip_of, minlength=len(clip_starts) + 1)  # how many steps show each clip
     for steps in np.split(np.arange(len(page)), np.flatnonzero(np.diff(page) != 1) + 1):
         first, last = clip_of[steps[0]], clip_of[steps[-1]]
         early, late = steps[clip_of[steps] == first], steps[clip_of[steps] == last]
-        if first < last and 0 < first and len(early) <= allowed:
+        if first < last and 0 < first and len(early) <= allowed < shown[first]:
             page[early] = clip_starts[first]  # where the next clip starts
-        if first < last and len(late) <= allowed:
+        if first < last and len(late) <= allowed < shown[last]:
             page[late] = clip_starts[last - 1] - 1  # where the clip before ends
     return page
 

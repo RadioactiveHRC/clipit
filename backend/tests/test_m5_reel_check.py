@@ -68,6 +68,24 @@ def test_clips_in_another_order_may_end_a_page_late():
     assert statuses(check(frames)) == ["match", "match"]
 
 
+@pytest.mark.parametrize("before, after", [(1, 1), (1, 0), (0, 1)])
+def test_one_clip_cut_out_a_bit_loosely_is_not_altered(before, after):
+    """Somebody cuts the middle clip out of their reel, a frame too early and a frame too late. So the copy
+    also has the last frame of clip 1 and the first one of clip 3. That's loose, not edited."""
+    manifest = make_manifest(clips=[(50, 50), (200, 40), (300, 40)])
+    frames = FILM[100 - before : 100] + FILM[200:240] + FILM[300 : 300 + after]
+    result = check(frames, manifest)
+    assert result["verdict"] == "partial" and statuses(result)[1] == "match"
+
+
+def test_a_perfect_title_card_doesnt_hide_that_the_whole_picture_was_changed():
+    """The long card fits, but every clip frame is 5 bits off. Then a bad stretch can be the copy's fault."""
+    clip = [nudge(frame, 5) for frame in FILM[50:80]]
+    clip[25:28] = [nudge(frame, 12) for frame in FILM[75:78]]
+    result = check([CARD] * TITLE + clip, make_manifest(clips=[(50, 30)]))
+    assert result["verdict"] == "unclear"
+
+
 def test_the_last_picture_of_a_slow_copy_may_stay_past_the_end():
     """This copy has every third frame, so each picture stays for 0.3 s: the last one 0.2 s longer than in the
     reel. That is the same picture, not new footage."""
