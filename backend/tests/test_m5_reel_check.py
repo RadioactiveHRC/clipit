@@ -54,6 +54,39 @@ def test_a_few_blurred_frames_still_match():
     assert check(frames)["verdict"] == "verified"
 
 
+def test_clips_in_another_order_may_start_a_page_early():
+    """A slow or blurry copy can look a page early, and in the signed reel the page before clip 2 is the end
+    of clip 1. That one page is a glitch, not a piece of clip 1."""
+    frames = [CARD] * TITLE + [FILM[99]] + FILM[200:239] + FILM[50:100]
+    result = check(frames)
+    assert result["verdict"] == "verified" and statuses(result) == ["match", "match"]
+
+
+def test_clips_in_another_order_may_end_a_page_late():
+    """The same at the other end: the page after clip 1 is the start of clip 2."""
+    frames = [CARD] * TITLE + FILM[200:240] + FILM[51:100] + [FILM[200]]
+    assert statuses(check(frames)) == ["match", "match"]
+
+
+def test_the_last_picture_of_a_slow_copy_may_stay_past_the_end():
+    """This copy has every third frame, so each picture stays for 0.3 s: the last one 0.2 s longer than in the
+    reel. That is the same picture, not new footage."""
+    reel = [CARD] * TITLE + FILM[50:100] + FILM[200:241]
+    manifest = make_manifest(clips=[(50, 50), (200, 41)])
+    result = check(reel[::3], manifest, fps=FPS / 3)
+    assert result["verdict"] == "verified" and result["unexplained"] == []
+    added = check([*reel[::3][:-1], FOREIGN[0]], manifest, fps=FPS / 3)  # another picture there does count
+    assert added["verdict"] == "altered"
+
+
+@pytest.mark.parametrize("instead_of", [1, 2, 3])
+def test_a_made_up_last_picture_that_stays_is_never_hidden(instead_of):
+    """Another card takes the place of the last frames, and then stays on screen for 8 seconds."""
+    frames = reel_frames()[:-instead_of] + [FOREIGN[0]] * instead_of
+    copy = replace(upload_of(frames), held=8.0)
+    assert reel_judge.check_upload(copy, make_manifest())["verdict"] == "altered"
+
+
 def test_a_copy_one_frame_late_still_matches():
     frames = reel_frames()
     late = frames[:40] + [frames[39]] + frames[40:]  # a repeated frame: everything after is 0.1 s later

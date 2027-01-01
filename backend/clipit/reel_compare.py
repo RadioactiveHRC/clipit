@@ -77,6 +77,23 @@ def without_repeats(page: np.ndarray, bits: np.ndarray, first_clip_page: int, al
     return page
 
 
+def without_stray_pages(page: np.ndarray, clip_starts: list[int], allowed: float) -> np.ndarray:
+    """The walk may lay a clip a page early or late (reel_walk.step_points). In a copy with the clips in
+    another order, that page is the last one of the clip before it in the signed reel, or the first one of the
+    clip after. Up to `allowed` such stray pages aren't a piece of that other clip: show the edge of this clip
+    a bit longer instead."""
+    page = page.copy()
+    clip_of = np.searchsorted(clip_starts, page, side="right")  # 1: the first clip. 0: none
+    for steps in np.split(np.arange(len(page)), np.flatnonzero(np.diff(page) != 1) + 1):
+        first, last = clip_of[steps[0]], clip_of[steps[-1]]
+        early, late = steps[clip_of[steps] == first], steps[clip_of[steps] == last]
+        if first < last and 0 < first and len(early) <= allowed:
+            page[early] = clip_starts[first]  # where the next clip starts
+        if first < last and len(late) <= allowed:
+            page[late] = clip_starts[last - 1] - 1  # where the clip before ends
+    return page
+
+
 def read_cards(
     upload: Upload, signed: SignedReel, card_frames: list[tuple[int, int]], step_count: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -96,18 +113,18 @@ def read_cards(
     return card, changed, unclear
 
 
-def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
-    """Walk through the copy and compare every frame. Also returns the page each clip starts on."""
+def walk(
+    upload: Upload, signed: SignedReel, clip_starts: list[int], pages: np.ndarray, screen: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """(the page of the signed reel, the frame of the copy on screen) at each step."""
     hashes, fps = upload.hashes_for(signed.mask), signed.fps
-    pages, clip_starts = pages_of(signed)
-    screen = on_screen(upload.times, upload.duration, upload.gap, fps)
     page, _ = best_walk(hashes[screen], pages, fps)
-    slack = max(1, int(np.ceil(upload.gap * fps / 2 - 1e-6)))  # a slow copy shows a frame early or late
+    slack = slack_of(upload, fps)
     bits = bits_off(hashes[screen], page, pages, slack)
     page = without_repeats(page, bits, clip_starts[0], allowed=GLITCH_SECONDS * fps)
-    likes_card = np.zeros(len(hashes), dtype=bool)  # for each frame: does it look like the title card?
-    if signed.title_phash is not None:
-        likes_card = np.bitwise_count(hashes ^ np.uint64(signed.title_phash)) <= MATCH_THRESHOLD
+    page = without_stray_pages(page, clip_starts, allowed=max(1, GLITCH_SECONDS * fps))
+    likes_card = looks_like_the_card(hashes, signed)
+    if clip_starts[0] > 0:
         page[(page == NOT_IN_REEL) & likes_card[screen]] = 0  # a still picture may be shown a bit longer
 
     # The last picture may stay on screen for long. If it's where the clips left off, that hides nothing. If
@@ -117,23 +134,53 @@ def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
         held = int(upload.held * fps)
         page = np.pad(page, (0, held), constant_values=0 if likes_card[-1] else NOT_IN_REEL)
         screen = np.pad(screen, (0, held), constant_values=len(hashes) - 1)
+    return page, screen
 
-    # Compare what is on screen at each step, then every frame of the file at the step it appears in.
+
+def slack_of(upload: Upload, fps: float) -> int:
+    """A slow copy shows a frame early or late: this many pages."""
+    return max(1, int(np.ceil(upload.gap * fps / 2 - 1e-6)))
+
+
+def looks_like_the_card(hashes: np.ndarray, signed: SignedReel) -> np.ndarray:
+    """For each frame of the copy: does it look like the title card?"""
+    if signed.title_phash is None:
+        return np.zeros(len(hashes), dtype=bool)
+    return np.bitwise_count(hashes ^ np.uint64(signed.title_phash)) <= MATCH_THRESHOLD
+
+
+def look(
+    upload: Upload, signed: SignedReel, clip_starts: list[int], pages: np.ndarray, page: np.ndarray,
+    screen: np.ndarray,
+) -> Comparison:  # fmt: skip
+    """Compare what is on screen at each step, then every frame of the file at the step it appears in."""
+    hashes, fps, slack = upload.hashes_for(signed.mask), signed.fps, slack_of(upload, signed.fps)
     steps = np.arange(len(page))
     step_of = np.clip(np.floor(upload.times * fps + 0.1).astype(int), 0, len(page) - 1)  # (0.1: rounding)
     bits = bits_off(hashes[screen], page, pages, slack)
     np.maximum.at(bits, step_of, bits_off(hashes, page[step_of], pages, slack))
-    in_reel = page != NOT_IN_REEL
-    different = in_reel & (bits > MATCH_THRESHOLD)
-    matching = bits[in_reel & ~different]
+    different = (page != NOT_IN_REEL) & (bits > MATCH_THRESHOLD)
+    matching = bits[(page != NOT_IN_REEL) & ~different]
+
+    at, frame = np.concatenate([steps, step_of]), np.concatenate([screen, np.arange(len(hashes))])
     nothing = steps / fps < upload.times[0] - upload.gap  # before the first picture appears
+    last = np.flatnonzero(screen == len(hashes) - 1)
+    if last.size and page[last[0]] != NOT_IN_REEL and not different[last[0]]:
+        nothing[last] = True  # a slow copy's last picture stays a bit past the end: that's the same picture
     if upload.blank is not None:
         nothing |= upload.blank[screen]
         np.logical_and.at(nothing, step_of, upload.blank)
-
-    on_card = (page >= 0) & (page < clip_starts[0])
-    frames_shown = [*enumerate(screen), *zip(step_of, range(len(hashes)), strict=True)]
-    card_frames = [(step, frame) for step, frame in frames_shown if on_card[step] and likes_card[frame]]
+    on_card, likes_card = (page >= 0) & (page < clip_starts[0]), looks_like_the_card(hashes, signed)
+    frames_shown = zip(at, frame, strict=True)
+    card_frames = [(step, number) for step, number in frames_shown if on_card[step] and likes_card[number]]
     card, changed, unclear = read_cards(upload, signed, card_frames, len(page))
     typical = float(np.median(matching)) if len(matching) else 0.0
-    return Comparison(page, different, nothing, card, changed, unclear, typical), clip_starts
+    return Comparison(page, different, nothing, card, changed, unclear, typical)
+
+
+def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
+    """Walk through the copy and compare every frame. Also returns the page each clip starts on."""
+    pages, clip_starts = pages_of(signed)
+    screen = on_screen(upload.times, upload.duration, upload.gap, signed.fps)
+    page, shown = walk(upload, signed, clip_starts, pages, screen)
+    return look(upload, signed, clip_starts, pages, page, shown), clip_starts
