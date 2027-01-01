@@ -119,9 +119,23 @@ function titleLine(result: CheckResult): Line | null {
   }
 }
 
+/** Real clips in another order still check out, but the person should know somebody moved them. */
+function orderLine(result: CheckResult): Line | null {
+  if (result.verdict !== "verified" && result.verdict !== "partial") return null;
+  const starts = result.clips.flatMap((clip) => (clip.found_start === null ? [] : [clip.found_start]));
+  if (starts.every((start, i) => i === 0 || start > starts[i - 1])) return null;
+  return {
+    key: "order",
+    at: result.upload.duration,
+    good: null,
+    text: "The clips are in a different order than in the signed reel",
+  };
+}
+
 /** A line for the title card, each clip, and each stretch that isn't part of the reel, in file order. */
 export function checkLines(result: CheckResult): Line[] {
   const title = titleLine(result);
+  const order = orderLine(result);
   const unclear = result.verdict === "unclear"; // bad quality could be the reason, so we accuse nobody
   const lines: Line[] = [
     ...(title ? [title] : []),
@@ -134,6 +148,7 @@ export function checkLines(result: CheckResult): Line[] {
         ? `${formatRange(start, end)} of your file can't be matched`
         : `${formatRange(start, end)} of your file isn't part of the signed reel`,
     })),
+    ...(order ? [order] : []),
   ];
   return (
     lines
