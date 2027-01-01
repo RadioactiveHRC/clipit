@@ -149,11 +149,15 @@ def walk(
 
     # The last picture may stay on screen for long. If it's where the clips left off, that hides nothing. If
     # not, it counts for as long as people see it: ONE picture of a made-up card can be shown for 10 seconds.
-    left_off = page[page >= clip_starts[0]][-1:]
-    if not left_off.size or bits_off(hashes[-1:], left_off, pages, slack)[0] > MATCH_THRESHOLD:
+    left_off, last = page[page >= clip_starts[0]][-1:], len(hashes) - 1
+    hides = not left_off.size or bits_off(hashes[-1:], left_off, pages, slack)[0] > MATCH_THRESHOLD
+    if not hides:  # the same place. The same moment, too?
+        shown = np.append(screen, last), np.append(page, left_off)
+        hides = moments_wrong(upload, signed, clip_starts, *shown)[-1]
+    if hides:
         held = int(upload.held * fps)
         page = np.pad(page, (0, held), constant_values=0 if likes_card[-1] else NOT_IN_REEL)
-        screen = np.pad(screen, (0, held), constant_values=len(hashes) - 1)
+        screen = np.pad(screen, (0, held), constant_values=last)
     return page, screen
 
 

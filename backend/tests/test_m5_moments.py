@@ -6,6 +6,7 @@ the same phash, so only WHERE the players are tells one moment from another.
 
 import math
 from copy import deepcopy
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -13,7 +14,7 @@ import cv2
 import numpy as np
 import pytest
 
-from clipit import moments, reel_check, signed_reel, storage
+from clipit import moments, reel_check, reel_judge, signed_reel, storage, upload_frames
 from tests import m5_spec_helpers as m5
 
 FPS, TITLE = 10, 30  # the reel: a title card (30 frames), then two clips of 6 s (60 frames each)
@@ -80,6 +81,20 @@ def test_an_edit_of_a_trimmed_copy_is_caught(still, tmp_path):
     frames = still.reel[TITLE + 60 :]
     frames[20:30] = still.film[60:70]
     assert check_frames(still, frames, tmp_path)["verdict"] in ("altered", "not_found")
+
+
+def test_a_last_picture_of_another_moment_that_stays_on_screen_is_caught(still, tmp_path):
+    """One wrong frame is a glitch. But if the sound goes on for 5 s, people see it for 5 s."""
+    signed = signed_reel.read_manifest(still.manifest)
+
+    def check_ending(last) -> str:
+        copied = m5.write_frames(tmp_path / "copy.mp4", [*still.reel[:-1], last], FPS)
+        titles = [(signed.mask, signed.title_phash)]
+        upload = replace(upload_frames.hash_upload(copied, [signed.mask], titles=titles), held=5.0)
+        return reel_judge.check_upload(upload, still.manifest)["verdict"]
+
+    assert check_ending(still.reel[-1]) == "verified"  # the right picture may stay: that hides nothing
+    assert check_ending(still.film[250]) == "altered"
 
 
 def test_a_reel_signed_before_there_were_tiny_pictures_is_checked_the_old_way(still, tmp_path):
