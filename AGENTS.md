@@ -106,7 +106,8 @@ share one hook, `lib/useReelCheck.ts`, so the demo always runs the real check.
   N%": on real film those guesses were teammates. A gap is an honest answer, a wrong box isn't.
 - **Every picture that people with only a reel id can open goes through `reel_files.public_name`.** It picks the
   blurred file, and a missing one is a 404. Never fall back to the unblurred file, and never add a second way to
-  get a reel's pictures.
+  get a reel's pictures. The one exception is in the signed record: pictures of 16 x 16 gray squares (`moments.py`),
+  too coarse to recognize anybody. Don't make them bigger.
 - The drawn demo and the synthetic tests are much easier than a real game. Before you change a number in `detect.py`,
   `bytetrack.py`, `lookalikes.py` or `tracking.py`, measure it on labelled real film too (README, "Tested on real
   film"). One film proves nothing: saving it again can move the result by 10 points. Use many slightly changed copies.

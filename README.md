@@ -62,9 +62,8 @@ Try to find it, then ask ClipIt.
 
 ### 1. Upload and pick your player
 
-- The upload is streamed to disk in 1 MB pieces while a **SHA-256 fingerprint** is computed. That fingerprint
-  identifies the exact original file: change one byte and it changes completely. Every clip ClipIt makes is
-  later tied back to it.
+- The upload is streamed to disk in 1 MB pieces while a **SHA-256 fingerprint** is computed. That fingerprint identifies
+  the exact original file: change one byte and it changes completely. Every clip ClipIt makes is later tied back to it.
 - ClipIt grabs the frame at 0:02 and runs **YOLO** (the smallest model, `yolo11n`, on the CPU) to box every
   person. The frame is shrunk to 960 px wide first, which is faster and still finds almost every player.
 - You tap the box around you. If you're not in that frame, jump to any later moment and try again.
@@ -92,11 +91,10 @@ flowchart LR
   fingerprint**: a 24-bar color histogram of the middle of their body (the torso, not the head or legs).
   An id doesn't jump to somebody in clearly different colors, even when two players run through each other. It can
   still slide there slowly (see the referee in "Two whole games").
-- **A moving camera.** When a hand-held phone shakes or the camera pans, everybody jumps across the picture
-  without taking a step. So ClipIt watches the *background* (`camera.py`): it picks up to 300 spots that are not on a
-  person, finds them again in the next look, and takes the one slide, zoom and turn that most of them agree on. The
-  tracker moves everybody's last box along with it before it matches them. This costs about 16 seconds for a
-  10-minute film.
+- **A moving camera.** When a hand-held phone shakes or the camera pans, everybody jumps across the picture without
+  taking a step. So ClipIt watches the *background* (`camera.py`): it picks up to 300 spots that are not on a person,
+  finds them again in the next look, and takes the one slide, zoom and turn that most of them agree on. The tracker
+  moves everybody's last box along with it before it matches them. This costs about 16 seconds for a 10-minute film.
 - **Stage B (0.07 seconds, or 0.6 for a 90-minute game).** Starting from the player you picked, ClipIt follows your id forward and
   backward. When your id disappears (someone ran in front of you, or you left the frame) it looks for a
   person **near where you were last seen** whose **jersey colors match**. The search circle grows the
@@ -120,11 +118,9 @@ flowchart LR
     (only frames where you had been lost get filled in).
   - It reaches back at most 5 seconds, and only as far as the backward walk keeps seeing you. A join
     between two different people is marked "found again", so it's never counted as a sprint.
-  - On the two short real films (below) we tried 371 pretend late taps. The repair put the box back on the right player
-    326 times and on a wrong one 11 times, where there had been a gap. In the two whole games it helped 255 times and
-    hurt 23 times, and on 48 slightly changed copies of the short films it helped 6,217 times and hurt 511 times (in 103
-    of those the box had been right). One moment can count more than once here, for different taps. Moments when YOLO
-    didn't see the player are left out.
+  - We tried pretend late taps on real film (below). On the two short films the repair helped 326 times and hurt 11
+    times, in the two whole games 255 and 23, and on 48 slightly changed copies of the short films 6,217 and 511. One
+    moment can count more than once here, and moments when YOLO didn't see the player are left out.
 - **Debug video.** One button draws the tracking onto a copy of the film: you in green (orange when
   found again by color), everyone else in gray.
 
@@ -145,10 +141,9 @@ flowchart LR
 
 - **Three signals, one score per second.** No new AI pass is needed: tracking already saved where you are
   and where the ball is in every sampled frame.
-  - *Speed:* how far you moved in half a second, measured in **your own body heights**, so a far-away
-    sprint counts the same as a close-up one. The camera's own movement (measured on the background, see step 2) is
-    subtracted, so a pan isn't a sprint. Each game is compared with itself: your fastest 5% of seconds score
-    highest.
+  - *Speed:* how far you moved in half a second, measured in **your own body heights**, so a far-away sprint counts the
+    same as a close-up one. The camera's own movement (measured on the background, see step 2) is subtracted, so a pan
+    isn't a sprint. Each game is compared with itself: your fastest 5% of seconds score highest.
   - *Ball:* how often a ball was within one body height of you in that second.
   - *Crowd:* ffmpeg pulls out the sound; a second scores when it's much louder than the 20 seconds around
     it (a cheer), not just loud (a noisy gym).
@@ -170,56 +165,55 @@ flowchart LR
 ```mermaid
 flowchart LR
     F["Game film<br/>SHA-256 fingerprint<br/>(the exact file)"] --> M
-    R["Each clip's stretch<br/>of the film"] --> H["Picture fingerprint (phash)<br/>of every frame,<br/>badge corner painted gray"]
-    H --> M["manifest.json<br/>reel id, athlete, film's SHA-256,<br/>where each clip starts and ends<br/>in the film, frame fingerprints,<br/>the title card"]
+    R["Each clip's stretch<br/>of the film"] --> H["Picture fingerprint (phash)<br/>of every frame, and 10 tiny<br/>pictures a second,<br/>badge corner painted gray"]
+    H --> M["manifest.json<br/>reel id, athlete, film's SHA-256,<br/>where each clip starts and ends<br/>in the film, frame fingerprints,<br/>tiny pictures, the title card"]
     M --> S["Signed with the server's<br/>Ed25519 private key"]
     S --> V["Verify page (the badge link)<br/>signature status, and each clip<br/>next to the same seconds<br/>of the original film"]
     S --> C["Check a reel<br/>upload any copy: fingerprint<br/>its frames and compare them<br/>with the signed ones"]
 ```
 
-- **Two kinds of fingerprint.**
-  - A **SHA-256** names one exact file: change a single byte and it changes completely. The manifest holds
-    the SHA-256 of the game film and of the finished reel.
-  - A **perceptual hash (phash)** names what a picture *looks like*. ClipIt turns a frame gray, shrinks it
-    to 64 x 64 squares, and keeps 64 yes/no answers about its broad light and dark patterns
-    (`backend/clipit/fingerprint.py`). A copy that a website re-encoded or shrank has completely different
-    bytes, but its phash differs in only a few of the 64 bits. The number of bits that differ is called the
-    **Hamming distance**.
-- **The manifest** (`manifest.py`) is ClipIt's written promise about one reel: the reel's id and when it was
-  made, the athlete's name, number, position and class, the film's SHA-256 and length, and for every clip
-  where it starts and ends **in the film** and **in the reel**. It lists a phash every half second of each
-  clip (with both times, so a person can look one up) and, for the checker, a phash of every single frame.
-  The fingerprints are taken from the **original film's** frames, not from the reel: ClipIt cuts each clip's
-  stretch of the film a second time without the badge and fingerprints that.
-- **The signature** (`signing.py`). The first time the server starts it makes an **Ed25519** key pair. The
-  private key stays in `storage/keys/` (never committed, readable only by the server's user) and signs every
-  manifest. The public key is at `/api/public-key`. If someone changes one character of a manifest, such as
-  the athlete's name or a clip's time, the signature no longer fits. A manifest is never signed twice, and
-  if the key file goes missing the server refuses to start rather than quietly making a new one, which
-  would make every old reel look tampered with.
-- **The verify page** (`/v/<reel id>`, the link on every clip's badge). It shows whether the signature
-  checks out, the athlete the reel was signed for, the film's fingerprint, and every clip **side by side**
-  with the same seconds of the original film, with one button that plays both together. These pages are
-  unlisted: nothing lists them and search engines are told not to index them. Only the clips' own seconds of
-  the film are public, never the whole game.
-- **Check a reel** (`/check`). A recruiter uploads the copy they were sent. Think of two flip books: the
-  signed reel and the copy. ClipIt fingerprints every frame of the copy (`upload_frames.py`) and turns both
-  books one page at a time (`reel_walk.py`). In an honest copy the pictures keep matching. Where they stop
-  matching, something was cut out, moved or put in, and `reel_judge.py` says what and when:
+- **Three kinds of fingerprint.**
+  - A **SHA-256** names one exact file: change a single byte and it changes completely. The manifest holds the SHA-256
+    of the game film and of the finished reel.
+  - A **perceptual hash (phash)** names what a picture *looks like*. ClipIt turns a frame gray, shrinks it to 64 x 64
+    squares, and keeps 64 yes/no answers about its broad light and dark patterns (`backend/clipit/fingerprint.py`). A
+    copy that a website re-encoded or shrank has completely different bytes, but its phash differs in only a few of the
+    64 bits (the **Hamming distance**).
+  - A **tiny picture**, 16 x 16 gray squares, shows where the players are (`moments.py`). With a still camera the phash
+    sees only the floor and the walls, which look the same all game. The players are what tells two moments apart.
+- **The manifest** (`manifest.py`) is ClipIt's written promise about one reel: the reel's id and when it was made, the
+  athlete's name, number, position and class, the film's SHA-256 and length, and for every clip where it starts and ends
+  **in the film** and **in the reel**. It lists a phash every half second of each clip (with both times, so a person can
+  look one up) and, for the checker, a phash of every single frame and 10 tiny pictures a second. All of them are taken
+  from the **original film's** frames, not from the reel: ClipIt cuts each clip's stretch of the film a second time
+  without the badge and fingerprints that.
+- **The signature** (`signing.py`). The first time the server starts it makes an **Ed25519** key pair. The private key
+  stays in `storage/keys/` (never committed, readable only by the server's user) and signs every manifest. The public
+  key is at `/api/public-key`. If someone changes one character of a manifest, such as the athlete's name or a clip's
+  time, the signature no longer fits. A manifest is never signed twice, and if the key file goes missing the server
+  refuses to start rather than quietly making a new one, which would make every old reel look tampered with.
+- **The verify page** (`/v/<reel id>`, the link on every clip's badge). It shows whether the signature checks out, the
+  athlete the reel was signed for, the film's fingerprint, and every clip **side by side** with the same seconds of the
+  original film, with one button that plays both together. These pages are unlisted: nothing lists them and search
+  engines are told not to index them. Only the clips' own seconds of the film are public, never the whole game.
+- **Check a reel** (`/check`). A recruiter uploads the copy they were sent. Think of two flip books: the signed reel and
+  the copy. ClipIt fingerprints every frame of the copy (`upload_frames.py`) and turns both books one page at a time
+  (`reel_walk.py`). In an honest copy the pictures keep matching. Where they stop matching, something was cut out, moved
+  or put in, and `reel_judge.py` says what and when:
   - "✅ Clip 2 matches the full game at 3:41–3:49"
   - "❌ Clip 3: edited or changed at 0:17"
   - "❌ 0:09–0:11 of your file isn't part of the signed reel"
   - "➖ The clips are in a different order than in the signed reel" (each clip is still real)
-  - "⚠️ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt
-    doesn't call a video altered when bad quality could be the reason.
+  - "⚠️ We can't tell", when the whole picture was changed (cropped, filtered, terrible quality). ClipIt doesn't call a
+    video altered when bad quality could be the reason.
 
-  It never asks "does this frame look like *some* moment of the game?". A fixed camera makes moments a
-  second apart look almost the same, so that question is too easy to pass. It only asks "does this frame
-  look like the moment the signed manifest says it is?".
+  It never asks "does this frame look like *some* moment of the game?". A fixed camera makes moments a second apart look
+  almost the same, so that question is too easy to pass. It only asks "does this frame look like the moment the signed
+  manifest says it is?", once with the phash and once with the tiny pictures.
 
-**How the limits were chosen.** We made about 380 copies of signed reels, honest ones (re-encoded, shrunk,
-other frame rates, black bars, trimmed) and forged ones (footage put in, clips swapped, mirrored, another
-name on the title card), and measured both. All of them came from test games we built ourselves.
+**How the limits were chosen.** We made about 380 copies of signed reels, honest ones (re-encoded, shrunk, other frame
+rates, black bars, trimmed) and forged ones (footage put in, clips swapped, mirrored, another name on the title card),
+and measured both. All of them came from test games we built ourselves.
 
 | Rule | Honest copies | Forged copies |
 | --- | --- | --- |
@@ -228,21 +222,29 @@ name on the title card), and measured both. All of them came from test games we 
 | The title card is the same if no square of its 64 x 64 picture is more than **40** (of 255) off | 6 to 38 in ordinary copies | another athlete's card: 99 or more. One other letter in a long name can be as little as 15 |
 | It was "changed" only if the athlete's details are more than **6 times** as far off as the words "Verified by ClipIt" | 19 of 2,550 copies were wrongly called changed, all of them too smeared to read | another athlete's card: 1,997 of 2,010 "changed", 13 "can't be compared" |
 
-Why the last rule? A card can look different because the name was changed, but also because the copy is bad or
-was cropped a little. So ClipIt first slides, zooms and turns the copy's card until it fits as well as it can,
-like tracing paper on a drawing. That undoes a crop, but it can't turn one name into another. Then it looks at
-the words "Verified by ClipIt", which are in the same place on every card: how far off they are shows how bad the
-copy is. If that could explain the difference, ClipIt accuses nobody. It says "check the title card yourself".
+Why the last rule? A card can look different because the name was changed, but also because the copy is bad or was
+cropped a little. So ClipIt first slides, zooms and turns the copy's card until it fits as well as it can, like tracing
+paper on a drawing. That undoes a crop, but it can't turn one name into another. Then it looks at the words "Verified by
+ClipIt", which are in the same place on every card: how far off they are shows how bad the copy is. If that could
+explain the difference, ClipIt accuses nobody. It says "check the title card yourself".
 
-We got this wrong twice. The first rule missed swapped cards when the reel's address had another width. The
-second caught them, but called honest copies with rounded corners or an app's logo "changed". Two reviewers (AI
-agents told to break it) found that before it was released. The title card numbers above are from new cards that
-weren't used to choose the limits. Only the "as little as 15" is from an earlier set, where it was at its worst.
+We got this wrong twice. The first rule missed swapped cards when the reel's address had another width. The second
+called honest copies with rounded corners or an app's logo "changed". Two reviewers (AI agents told to break it) found
+that before it was released. Except "as little as 15", the card numbers are from cards not used to choose the limits.
 
-The 0.15 seconds are shared by the whole video. An earlier version gave every clip its own small allowance,
-and by attacking it we found those could be added up to hide footage. A whole clip swapped for another moment
-of the same film was caught every time on our test games and a real one (more than 1,900 tries), except when the
-swap was 0.13 seconds away. A still camera far from the players makes it harder, see "Honest limits".
+The 0.15 seconds are shared by the whole video. Once every clip had its own, and those could be added up to hide footage.
+
+**The same place, another moment.** With only the phash and a still camera, a second could be swapped for another one
+from the same game. The tiny pictures show that. A copy can be brighter or have a logo on it, so we first subtract each
+picture's brightness and the average difference. What's left is what moved. A frame is wrong if it looks more like
+another moment of its clip, or is as far off as a random moment while the rest fits. Both checkers, same copies:
+
+| What happened | Only the phash | With the tiny pictures |
+| --- | --- | --- |
+| Passed: 1 second swapped for the game 1 second before or after, four real films | 222 of 1,600 | **18 of 1,600** |
+| Passed: the same in four drawn films, which are harder (small players, still camera) | 755 of 1,600 | **34 of 1,600** |
+| Passed: a whole clip swapped, drawn films | 61 of 1,600 | **0 of 1,600** |
+| Called altered: honest copies of 36 kinds, many of them cropped, shifted or tiny | 804 of 129,600 | 826 of 129,600 |
 
 ### 5. Blur everybody else
 
@@ -269,11 +271,11 @@ flowchart LR
   camera moves, every frame keeps a slightly different bit of detail. We combined 70 blurred frames of a real game
   and could read jersey numbers again. After the smear, the same attack didn't give us a single number.
 - **The proof doesn't change.** The signed record still describes the unblurred film, and "Check a reel" still
-  recognizes a copy of the blurred reel, because its fingerprints compare only the 64 broadest light and dark
-  patterns of a picture. The blur made those a bit weaker too, and that was enough to call an honest copy of a tall
-  phone film "altered". So after blurring we put back exactly these 64 patterns, which are far too coarse to show a
-  face. Then we made 16 blurred reels from a real basketball game, wide and cut to a tall phone shape, and checked
-  four copies of each: as downloaded, and compressed in three ways. All 64 came out "verified".
+  recognizes a copy of the blurred reel, because its fingerprints compare only the 64 broadest light and dark patterns
+  of a picture and 16 x 16 gray squares. Anybody with the link can download that record, and it isn't blurred: in a
+  close-up you can see that somebody is there, but not who. The blur made the 64 patterns a bit weaker, enough to call an
+  honest copy of a tall phone film "altered", so after blurring we put exactly those back. Then all 64 copies we made of
+  16 blurred reels from a real basketball game, wide and tall, came out "verified".
 - **You keep the unblurred reel.** It has its own secret address, which only your plays page and your browser know.
   And if somebody checks a clip that fits an unblurred reel of a film that also has a blurred one, ClipIt says so but
   doesn't give out the link.
@@ -364,17 +366,14 @@ fix (below) to 10%, for about 1 more. In soccer it went from 5% to 3%.
 - **Phone films can slow down in the dark**, for example from 30 to 15 pictures a second. ClipIt used to work out the
   time from the picture's number, and on a film like that it was up to 6.6 seconds off. Now it reads each picture's
   own time and is right to the frame.
-- **The checker** passed all 28 honest copies of reels cut from these films, and caught 48 of 50 forged ones. The two
-  it missed had 1 second swapped for the same game half a second or a second later (see the limits below). On reels
-  cut from the shaken films it was right about all 40 honest copies and all 40 forged ones. On reels cut from the two
-  whole games it was right about all 8 honest files (4 of them shrunk copies) and all 6 forged ones. Those were easy
-  ones: 2 seconds or a whole clip swapped for a moment at least 10 minutes away.
+- **The checker.** We cut 13 new reels from these two films, blurred and not, and made video files of honest copies and
+  of copies with half a second up to a whole clip swapped for another moment of the same game. All 182 ordinary honest
+  copies were verified; for 52 cropped ones ClipIt couldn't read the title card (38) or couldn't tell (14). Of 304 swaps,
+  1 passed (11 with only the phash). Of 52 copies where the picture froze for a second, 4 passed (13 before).
 - **Speed:** the 10-minute basketball film took 3 minutes on an Apple M5 laptop.
-- **A very long file.** Before we had a whole game, we put the 10-minute film together nine times, in 1080p and 12 GB.
-  That showed what breaks with a long phone film: it didn't fit under the 2 GB upload limit, a waiting reel didn't say
-  why it was waiting, 12 suggested plays were too few, and 25 seconds were called "0% of the game". Those are fixed. The
-  progress bar also stood still for 30 seconds at the end; now it's about 10. The limit is 12 GB now, about 95 minutes
-  of a film like that one; a longer film has to be uploaded in two halves.
+- **A very long file.** Before we had a whole game, we put the 10-minute film together nine times (1080p, 12 GB). That
+  broke the old 2 GB upload limit and showed that 12 suggested plays were too few. The limit is 12 GB now, about 95
+  minutes of a film like that one; upload a longer one in two halves.
 
 ### Two whole games
 
@@ -407,10 +406,9 @@ those answers did the tapping, here and in the tables above. It never taps the w
   teammates and half opponents who ran through the player. On the other films they are mostly teammates.
 - **Then that fix broke our own demo.** A day later we set ClipIt up from scratch, like a judge would, and `make demo`
   stopped with an error. A sprinter's legs spread, so the box gets up to three times wider and shows mostly grass, and the
-  stricter rule took that for somebody else. Now a much wider box may look less like you. In a smaller copy of that film
-  YOLO also boxed the sprinter twice, and we hopped to the wrong box. Of 18 versions of the film, 16 are now at least 95%
-  right (13 with only the first fix). On the four films and 30 of the 48 copies, "wrong person" moved by 0.2 points or less
-  on average. (The 24-copies columns and the whole-game plays are from just before.) The tests had only equally wide boxes.
+  stricter rule took that for somebody else. Now a much wider box may look less like you. Of 18 versions of the film, 16
+  are now at least 95% right. On the four films and 30 of the 48 copies, "wrong person" moved by 0.2 points or less on
+  average. (The 24-copies columns and the whole-game plays are from just before.)
 - **Breaks.** The script only tapped in the two marked minutes. No play was suggested in the warm-up, at halftime or on a
   sponsor card, and no tap from before halftime put a box on anybody in the minute we marked after it. In a wider test,
   2 of 172 single taps put a box on somebody more than 5 minutes away.
@@ -461,28 +459,30 @@ film, and is strongest when the source is an official school stream/Hudl upload.
 - **ClipIt runs on one computer for now.** The link on a badge starts with `localhost`, so it only opens there. To share
   reels, it has to run on a server, with that address in `CLIPIT_PUBLIC_URL`. It isn't ready for a public server yet:
   there are no accounts, and somebody could fill its memory or disk with many big requests at once.
-- **A second can be swapped for another moment of the same film**, most easily when the camera is still and the players
-  are small. In 10 minutes of a real game, 1 swapped second passed in 21 of 100 tries when it came from 1 second away,
-  and in 2 of 100 from anywhere in the film. In the hardest film we could draw it was 75 of 100, and even 5 of 100 whole
-  clips. If a play matters, compare your copy with the verify page: the clips there are always the signed ones.
-- **Very short changes can pass:** a flash of up to 0.15 seconds, or a reel sped up a few percent. Sound isn't checked.
+- **A second can still be swapped for another moment of the same film** (step 4 has the numbers). Mostly that's a second
+  in which nothing moved (13 of 14 we looked at in a real film). But somebody who searches a whole film for a second that
+  looks alike can also get it into a clip with a cut or a fast pan, or freeze the very last picture of one. If a play
+  matters, compare your copy with the verify page: the clips there are always the signed ones.
+- **Very short changes can pass:** a flash of up to 0.15 seconds, or a reel sped up a few percent. Sound isn't checked. And the
+  checker's limits come from test games we built and four real films, which isn't many.
 - **Another number, or one other letter in a long name, can be too small to see** on the title card at the size ClipIt
   compares. (In our test, about half of the changed numbers still counted as a match.) That's why the signed name,
   number, position and class are shown next to every result: compare them with the card.
 - **The web address on the title card and the badge in the corner of each clip aren't compared**, so they could be
   replaced. Open the checker yourself instead of trusting an address in a video.
-- **Reels signed before December 27, 2026 have an older title card.** If somebody puts another card on one of those,
-  ClipIt more often says "check the title card yourself" instead of "changed". Making the reel again fixes it.
+- **Older reels get a weaker check.** Reels signed before January 2027 have no tiny pictures, so a swapped second passes
+  more often. Before December 27, 2026 a swapped title card more often gets "check the card yourself". A signed record is
+  never changed, so make the reel again to get the stronger check.
 - **Some honest copies can't be checked:** screen recordings, rotated or cropped videos, and copies with a logo or
   colored bars added. ClipIt then usually says "not found" or "we can't tell", and you should ask for the original file.
-  But a logo over the picture can also be called altered (5 of 20 copies in our test). Long fades and slow motion count
-  as edits, because they are.
-- **Something small inside the picture can be changed without the checker noticing**, like the ball, one player, the
-  colors or a thin caption. It compares the broad picture, so a blurred copy passes too. If a detail matters, ask for
-  the film.
+  But it can also say "altered": for something laid over the picture (a logo in 5 of 20 copies, player controls, a mouse
+  pointer on the title card), or for a copy at 10 to 12 frames a second that blends frames together. Long fades and slow
+  motion count as edits, because they are.
+- **A small part of the picture can be changed without the checker noticing**, like the ball, one player, the colors or a
+  thin caption: up to about a tenth of it, sometimes a quarter. It compares the broad picture, so a blurred copy passes
+  too. If a detail matters, ask for the film.
 - **A really tiny copy can be called altered although it's honest.** It happened to 1 of 16 unblurred reels when we
   shrunk them to a quarter of their size (that one was then 100 pixels wide). Then ask for a bigger copy.
-- The checker's limits come from test games we built, and held up on four real films. Four isn't many.
 - **The blur hides faces and numbers, not everything.** Someone right next to you can be sharp too. ClipIt softens their
   head, but only when YOLO sees that you are two people. When you jump with an arm up, the oval grows with you and can
   show a few faces in the stands. A face that fills half the picture is soft, but you can still see its shape and hair.
