@@ -1,5 +1,7 @@
 """Milestone 5 (builder's tests): what the checker says about good and bad copies, on made-up timelines."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -274,6 +276,26 @@ def test_frames_replaced_between_checkpoints_are_caught():
 def test_extra_footage_at_the_end_is_unexplained():
     result = check(reel_frames() + FOREIGN[:20])
     assert result["verdict"] == "altered" and result["unexplained"] == [[12.0, 14.0]]
+
+
+def held(frames: list, seconds: float = 10) -> dict:
+    """The answer for a copy whose last picture stays on screen (a song that lasts longer, say)."""
+    return reel_judge.check_upload(replace(upload_of(frames), held=seconds), make_manifest())
+
+
+@pytest.mark.parametrize("again", [0, 1])
+def test_holding_the_reels_own_last_picture_hides_nothing(again):
+    """again: a slower copy can show the last picture once more, after the signed reel is over."""
+    assert held(reel_frames() + reel_frames()[-1:] * again)["verdict"] == "verified"
+    assert held(FILM[210:230] + [FILM[229]] * again)["verdict"] == "partial"  # a piece of the reel
+
+
+def test_holding_any_other_last_picture_counts_for_as_long_as_it_is_seen():
+    result = held([*reel_frames(), FOREIGN[0]])
+    assert result["verdict"] == "altered" and result["unexplained"] == [[12.0, 22.1]]
+    result = held([*reel_frames(), Card(CARD.hash, RENAMED)])  # ClipIt's card, with another name on it
+    assert result["verdict"] == "altered" and result["title_card"]["status"] == "changed"
+    assert held([*reel_frames(), CARD])["verdict"] == "verified"  # its own card, held
 
 
 def test_a_title_card_from_another_reel_is_not_verified():

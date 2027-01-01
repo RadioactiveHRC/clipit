@@ -6,11 +6,15 @@ Each frame is shrunk to 64 x 64 gray squares and hashed once per badge corner (e
 where its badge is, see fingerprint.py). We also keep a small picture of the frames that look like a
 reel's title card (title_card.py checks those), mark blank frames, and notice black bars around the
 picture, for a second try when nothing matched (see find_bars).
+
+The checker has to see what a person sees. So blank frames are blank in color too, we know how long the
+last picture stays on screen, and a file with two videos in it is refused (a player may show the other one).
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +24,7 @@ import numpy as np
 
 from .fingerprint import MATCH_THRESHOLD, WORK_SIZE, Mask, mask_box, shrink, small_phash
 from .hashing import sha256_file
+from .media import file_report
 from .title_card import seen_picture
 
 MAX_SECONDS = 600.0  # 10 minutes: a highlight reel, not a whole game
@@ -30,6 +35,10 @@ BAR_EVERY = 15  # look for black bars in every 15th frame (about 2 a second)
 BAR_DARK, BAR_FLAT = 40, 6  # a bar row/column is darker than 40 (of 255) and nearly flat (std < 6)...
 BAR_SHARE = 0.95  # ...in at least 95% of those frames (a dark title card can't fool it)
 BLANK_RANGE = 12  # a picture whose brightest and darkest squares are this close shows nothing at all
+# Lines like "  Duration: 00:00:21.03, start: 0.0" and "  Stream #0:0(und): Video: h264" in ffmpeg's report.
+LENGTH = re.compile(r"^\s*Duration: (\d+):(\d+):(\d+\.\d+)", re.MULTILINE)
+# (An "attached pic" is a cover picture, like on a song. Players don't play it.)
+VIDEO_INSIDE = re.compile(r"^\s*Stream #\d+:\d+.*: Video:(?!.*\(attached pic\))", re.MULTILINE)
 MAX_PICTURES = 300  # keep at most this many different pictures of title cards (64 KB each, slow to compare)
 SAME_PICTURE = 8  # a picture less than this (of 255) off the last one is the same still: keep it only once
 
@@ -40,6 +49,10 @@ NO_BARS: Bars = (0, 0, 0, 0)
 
 class UnreadableVideo(ValueError):
     """OpenCV couldn't decode the file as a video."""
+
+
+class SeveralVideos(ValueError):
+    """There is more than one video in the file, and we can't know which one a player shows."""
 
 
 class VideoTooLong(ValueError):
@@ -65,6 +78,7 @@ class Upload:
     pictures: dict[int, np.ndarray] = field(default_factory=dict)  # frame -> seen_picture (title cards only)
     bars: Bars = NO_BARS  # black bars seen around the picture (not cut off unless asked)
     blank: np.ndarray | None = None  # per frame: is it one flat color (black, usually)?
+    held: float = 0.0  # how much longer than `gap` the last picture stays (until the sound ends, say)
 
     def hashes_for(self, mask: Mask) -> np.ndarray:
         return self.hashes[box_of(mask)]
@@ -118,6 +132,33 @@ class BarWatcher:
         return (2 * top, 2 * bottom, 2 * left, 2 * right)
 
 
+# --- What a person sees ---
+
+
+def length_of(path: Path | str) -> float:
+    """How long a player plays this file, in seconds (0 if it doesn't say). Raises SeveralVideos."""
+    report = file_report(path)
+    if len(VIDEO_INSIDE.findall(report)) > 1:
+        raise SeveralVideos()
+    length = LENGTH.search(report)
+    if length is None:
+        return 0.0
+    hours, minutes, seconds = length.groups()
+    return min(int(hours) * 3600 + int(minutes) * 60 + float(seconds), MAX_SECONDS)
+
+
+def is_blank(frame: np.ndarray, small: np.ndarray) -> bool:
+    """Is this frame one flat color? small: the frame as gray squares (see shrink).
+
+    Gray alone isn't enough: bright blue words on a dark blue card are exactly as bright as the card. So a
+    frame that is flat in gray must be flat in blue, green and red too.
+    """
+    if int(small.max()) - int(small.min()) > BLANK_RANGE:
+        return False
+    colors = cv2.resize(frame, (WORK_SIZE, WORK_SIZE), interpolation=cv2.INTER_AREA).astype(int)
+    return bool(np.ptp(colors, axis=(0, 1)).max() <= BLANK_RANGE)
+
+
 # --- Decoding ---
 
 
@@ -160,8 +201,9 @@ def hash_upload(
     titles: (mask, title card phash) of the signed reels; frames within MATCH_THRESHOLD of one keep
     a small picture (the same one as the frame before, if nothing changed). crop: bars to cut off every
     frame first. Pass sha256 if you know it.
-    Raises UnreadableVideo or VideoTooLong.
+    Raises UnreadableVideo, VideoTooLong or SeveralVideos.
     """
+    length = length_of(path)
     boxes = {box_of(mask): mask for mask in masks}
     looks = [(box_of(mask), phash) for mask, phash in titles]
     rows: dict[Box, list[int]] = {box: [] for box in boxes}
@@ -190,7 +232,7 @@ def hash_upload(
                 kept.append(seen)
             if len(kept) <= MAX_PICTURES:  # (a frame without a picture counts as "can't tell")
                 pictures[len(times)] = kept[-1]
-        blank.append(int(small.max()) - int(small.min()) <= BLANK_RANGE)
+        blank.append(is_blank(frame, small))
         times.append(t)
     if not times:
         raise UnreadableVideo("No frames could be decoded.")
@@ -204,6 +246,7 @@ def hash_upload(
         height=height,
         sha256=sha256 or sha256_file(path),
         gap=gap,
+        held=max(0.0, length - float(stamps[-1] + gap)),
         pictures=pictures,
         bars=watcher.bars(),
         blank=np.array(blank),

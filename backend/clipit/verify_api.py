@@ -51,6 +51,10 @@ UNREADABLE = "We couldn't read that video."
 DAMAGED = "This reel's signed record is damaged, so it can't be checked."
 NO_KEY = "ClipIt can't check signatures right now: its signing key is missing or damaged."
 TOO_LONG = "That video is longer than 10 minutes. Check a highlight reel, not a whole game."
+SEVERAL_VIDEOS = (
+    "This file has more than one video in it, and we can't tell which one people see. Export it as a normal "
+    "video and check that copy."
+)
 WHOLE_FILM = (
     "This is the full game film that this reel was cut from, byte for byte. To check a highlight reel, "
     "upload the reel instead."
@@ -318,6 +322,8 @@ def _check_file(store: Storage, path: Path, sha256: str, reel_id: str) -> dict:
         raise HTTPException(400, UNREADABLE) from None
     except reel_check.VideoTooLong:
         raise HTTPException(400, TOO_LONG) from None
+    except reel_check.SeveralVideos:
+        raise HTTPException(400, SEVERAL_VIDEOS) from None
     except reel_check.WholeGameFilm:
         raise HTTPException(400, WHOLE_FILM) from None
     except reel_check.BadManifest:

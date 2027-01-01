@@ -2,6 +2,7 @@
 
 import math
 import shutil
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -19,6 +20,12 @@ def ffmpeg_exe() -> str:
     import imageio_ffmpeg  # imported here because it is only needed when there is no system ffmpeg
 
     return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def file_report(path: Path | str) -> str:
+    """What ffmpeg says about a file when it's given nothing to do: its length, and what is in it."""
+    command = [ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(path)]
+    return subprocess.run(command, capture_output=True, timeout=60).stderr.decode(errors="replace")
 
 
 def probe_video(path: Path | str) -> dict:

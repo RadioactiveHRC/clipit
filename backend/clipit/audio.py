@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import ffmpeg_exe
+from .media import ffmpeg_exe, file_report
 from .play_scores import window_loudness, window_size
 
 SAMPLE_RATE = 16000  # plenty for loudness (phone calls use 8000), and 3x less work than 48000
@@ -24,10 +24,8 @@ _AUDIO_STREAM = re.compile(r"^\s*Stream #\d+:\d+.*: Audio:", re.MULTILINE)
 
 
 def has_audio_stream(path: Path | str) -> bool:
-    """True if the file has a sound track. (ffmpeg describes the file when given no output.)"""
-    command = [ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(path)]
-    report = subprocess.run(command, capture_output=True, timeout=60).stderr.decode(errors="replace")
-    return bool(_AUDIO_STREAM.search(report))
+    """True if the file has a sound track."""
+    return bool(_AUDIO_STREAM.search(file_report(path)))
 
 
 def read_loudness(

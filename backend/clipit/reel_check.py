@@ -26,10 +26,10 @@ from .hashing import sha256_file
 from .reel_judge import check_upload, pages_of, upload_info
 from .reel_walk import on_screen, quick_look
 from .signed_reel import BadManifest, SignedReel, read_manifest
-from .upload_frames import Bars, UnreadableVideo, Upload, VideoTooLong, hash_upload
+from .upload_frames import Bars, SeveralVideos, UnreadableVideo, Upload, VideoTooLong, hash_upload
 
 __all__ = [
-    "BadManifest", "UnreadableVideo", "VideoTooLong", "WholeGameFilm",
+    "BadManifest", "SeveralVideos", "UnreadableVideo", "VideoTooLong", "WholeGameFilm",
     "check_file", "check_video", "match_manifest",
 ]  # fmt: skip
 

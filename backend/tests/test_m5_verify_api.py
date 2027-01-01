@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from clipit import config, errors, signing, uploads, verify_api
 from clipit.app import app
 from clipit.videos import NO_FILE_MESSAGE
+from tests import m5_spec_helpers as m5
 from tests.test_m4_reels import make_reel
 
 
@@ -292,6 +293,14 @@ def test_bad_uploads_are_refused_in_plain_words(client, store, tmp_path):
     too_big = str(verify_api.MAX_CHECK_BYTES + 10_000_000)
     response = client.post("/api/check", content=b"x", headers={"content-length": too_big})
     assert response.status_code == 413 and "500 MB" in response.json()["detail"]
+    assert tmp_is_empty(store)
+
+
+def test_a_file_with_two_videos_in_it_is_refused_in_plain_words(client, store, reel_file, sample_video):
+    tracks = ["-i", sample_video, "-map", "0:v", "-map", "1:v", "-c", "copy"]
+    both = m5.transform(reel_file, reel_file.with_name("both.mp4"), *tracks)
+    response = check(client, both)
+    assert response.status_code == 400 and "more than one video" in response.json()["detail"]
     assert tmp_is_empty(store)
 
 

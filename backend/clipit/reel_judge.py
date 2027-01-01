@@ -137,6 +137,14 @@ def compare(upload: Upload, signed: SignedReel) -> tuple[Comparison, list[int]]:
         likes_card = np.bitwise_count(hashes ^ np.uint64(signed.title_phash)) <= MATCH_THRESHOLD
         page[(page == NOT_IN_REEL) & likes_card[screen]] = 0  # a still picture may be shown a bit longer
 
+    # The last picture may stay on screen for long. If it's where the clips left off, that hides nothing. If
+    # not, it counts for as long as people see it: ONE picture of a made-up card can be shown for 10 seconds.
+    left_off = page[page >= clip_starts[0]][-1:]
+    if not left_off.size or bits_off(hashes[-1:], left_off, pages, slack)[0] > MATCH_THRESHOLD:
+        held = int(upload.held * fps)
+        page = np.pad(page, (0, held), constant_values=0 if likes_card[-1] else NOT_IN_REEL)
+        screen = np.pad(screen, (0, held), constant_values=len(hashes) - 1)
+
     # Compare what is on screen at each step, then every frame of the file at the step it appears in.
     steps = np.arange(len(page))
     step_of = np.clip(np.floor(upload.times * fps + 0.1).astype(int), 0, len(page) - 1)  # (0.1: rounding)
@@ -302,7 +310,8 @@ def summarize(
 
 
 def upload_info(upload: Upload) -> dict:
-    return {"duration": round(upload.duration, 2), "width": upload.width, "height": upload.height}
+    seconds = round(upload.duration + upload.held, 2)
+    return {"duration": seconds, "width": upload.width, "height": upload.height}
 
 
 def check_upload(upload: Upload, manifest: dict, *, signature_valid: bool | None = None) -> dict:
