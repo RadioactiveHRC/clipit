@@ -23,7 +23,8 @@ from pathlib import Path
 
 from .fingerprint import MATCH_THRESHOLD
 from .hashing import sha256_file
-from .reel_judge import check_upload, pages_of, upload_info
+from .reel_compare import pages_of
+from .reel_judge import check_upload, upload_info
 from .reel_walk import on_screen, quick_look
 from .signed_reel import BadManifest, SignedReel, read_manifest
 from .upload_frames import Bars, SeveralVideos, UnreadableVideo, Upload, VideoTooLong, hash_upload
