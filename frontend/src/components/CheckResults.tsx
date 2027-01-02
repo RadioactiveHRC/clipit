@@ -115,9 +115,10 @@ export function CheckResults({ result, headingRef }: { result: CheckResult; head
         )}
         <p className="text-xs text-slate-500">
           Your file: {formatClockTenths(result.upload.duration)} long, {result.upload.width}×{result.upload.height}.
-          Every frame is compared. Two pictures count as the same when at most {result.threshold} of their 64
-          fingerprint bits differ, which allows for re-compression, resizing and blurring. Only the broad picture is
-          compared: small details aren&apos;t, including who is sharp in a blurred copy, and neither is the sound.
+          Every frame is compared. It fits when at most {result.threshold} of its 64 fingerprint bits differ, which
+          allows for re-compression, resizing and blurring. In reels made since January 2027, it also has to fit tiny
+          pictures that show roughly where the players are. Only the broad picture is compared: small details
+          aren&apos;t, including who is sharp in a blurred copy, and neither is the sound.
         </p>
       </div>
     </section>
